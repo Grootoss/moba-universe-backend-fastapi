@@ -14,6 +14,31 @@ class RefreshIn(BaseModel):
     refresh_token: str
 
 
+class MessageOut(BaseModel):
+    detail: str
+
+
+class EmailTokenIn(BaseModel):
+    token: str = Field(min_length=20, max_length=200)
+
+
+class PasswordResetIn(BaseModel):
+    token: str = Field(min_length=20, max_length=200)
+    password: str = Field(min_length=6, max_length=72)
+    password_confirm: str = Field(min_length=6, max_length=72)
+
+    @model_validator(mode="after")
+    def match(self) -> "PasswordResetIn":
+        if self.password != self.password_confirm:
+            raise ValueError("passwords do not match")
+        return self
+
+
+class ForgotPasswordIn(BaseModel):
+    email: EmailStr
+    lang: str = "ru"
+
+
 class LoginIn(BaseModel):
     email: EmailStr
     password: str
@@ -28,6 +53,7 @@ class RegisterIn(BaseModel):
     password: str = Field(min_length=6, max_length=72)
     password_confirm: str = Field(min_length=6, max_length=72)
     privacy_consent: bool
+    lang: str = "ru"
 
     @field_validator("username")
     @classmethod
@@ -57,6 +83,8 @@ class RegisterIn(BaseModel):
             raise ValueError("passwords do not match")
         if not self.privacy_consent:
             raise ValueError("privacy consent is required")
+        if self.lang not in {"ru", "en"}:
+            self.lang = "ru"
         return self
 
 
@@ -459,6 +487,7 @@ def _quiz_image(value: str | None) -> str | None:
 class QuizCopyIn(BaseModel):
     title: str = Field(min_length=1, max_length=255)
     description: str = Field(default="", max_length=1000)
+    seo_text: str = Field(default="", max_length=8000)
 
 
 class QuizOptionTextIn(BaseModel):
@@ -638,6 +667,7 @@ class QuizPreviewOut(BaseModel):
     cover_image: str | None = None
     title: str
     description: str = ""
+    seo_text: str = ""
     question_count: int
 
 

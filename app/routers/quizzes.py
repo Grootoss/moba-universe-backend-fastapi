@@ -117,7 +117,12 @@ def _replace(quiz: Quiz, data: QuizWriteIn, db: Session) -> None:
 
     for lang, copy in data.translations.items():
         quiz.translations.append(
-            QuizTranslation(lang=lang, title=copy.title.strip(), description=copy.description.strip())
+            QuizTranslation(
+                lang=lang,
+                title=copy.title.strip(),
+                description=copy.description.strip(),
+                seo_text=(copy.seo_text or "").strip(),
+            )
         )
     for index, question_in in enumerate(data.questions):
         question = QuizQuestion(sort_order=index, image=question_in.image)
@@ -271,6 +276,7 @@ def preview_quiz(slug: str, lang: str = Query(default="ru"), db: Session = Depen
         cover_image=quiz.cover_image,
         title=_pick(quiz.translations, language, "title"),
         description=_pick(quiz.translations, language, "description"),
+        seo_text=_pick(quiz.translations, language, "seo_text"),
         question_count=len(quiz.questions),
     )
 

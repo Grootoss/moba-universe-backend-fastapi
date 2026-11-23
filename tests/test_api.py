@@ -5,6 +5,9 @@ import re
 
 
 def test_register_and_login(client):
+    from app.mailer import outbox
+
+    outbox.clear()
     payload = {
         "email": "newuser@example.com",
         "username": "NewUser",
@@ -14,18 +17,20 @@ def test_register_and_login(client):
     }
     reg = client.post("/api/auth/register", json=payload)
     assert reg.status_code == 201
-    body = reg.json()
-    assert "access_token" in body
-    assert "refresh_token" in body
+    assert "access_token" not in reg.json()
+    token = outbox[-1]["text"].split("token=", 1)[1].split()[0]
+    confirmed = client.post("/api/auth/verify-email", json={"token": token})
+    assert confirmed.status_code == 200
 
-    login = client.post(
+    blocked = client.post(
         "/api/auth/login",
         json={"email": "newuser@example.com", "password": "secret12"},
     )
-    assert login.status_code == 200
-    assert "access_token" in login.json()
+    # The account is confirmed above, so this login must succeed.
+    assert blocked.status_code == 200
+    assert "access_token" in blocked.json()
 
-    me = client.get("/api/auth/me", headers={"Authorization": f"Bearer {login.json()['access_token']}"})
+    me = client.get("/api/auth/me", headers={"Authorization": f"Bearer {blocked.json()['access_token']}"})
     assert me.status_code == 200
     data = me.json()
     assert data["email"] == "newuser@example.com"
@@ -514,6 +519,9 @@ def test_logout_revokes_tokens(client, regular_user):
 
 
 def test_register_accepts_password_past_20(client):
+    from app.mailer import outbox
+
+    outbox.clear()
     password = "s" * 40
     res = client.post(
         "/api/auth/register",
@@ -526,6 +534,8 @@ def test_register_accepts_password_past_20(client):
         },
     )
     assert res.status_code == 201, res.text
+    token = outbox[-1]["text"].split("token=", 1)[1].split()[0]
+    assert client.post("/api/auth/verify-email", json={"token": token}).status_code == 200
     login = client.post(
         "/api/auth/login",
         json={"email": "longpass@example.com", "password": password},

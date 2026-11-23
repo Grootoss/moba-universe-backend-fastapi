@@ -23,6 +23,18 @@ class Settings(BaseSettings):
     site_url: str = "https://mobauniverse.com"
     # Only used by scripts/seed.py when creating the first admin
     admin_password: str | None = None
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = "mail@mobauniverse.com"
+    smtp_tls: bool = True
+    imap_host: str = ""
+    imap_port: int = 993
+    imap_user: str = "mail@mobauniverse.com"
+    imap_password: str = ""
+    # Comma-separated. Empty means /admin is not limited by IP.
+    admin_allow_ips: str = ""
 
     @property
     def cors_origin_list(self) -> list[str]:

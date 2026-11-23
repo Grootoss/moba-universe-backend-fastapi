@@ -64,6 +64,7 @@ class User(Base):
     profile_edit_unlocked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     registration_ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
     token_version: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    email_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
@@ -73,6 +74,20 @@ class User(Base):
         back_populates="user", uselist=False, cascade="all, delete-orphan"
     )
     articles: Mapped[list["Article"]] = relationship(back_populates="author")
+
+
+class EmailToken(Base):
+    """One-time link for confirming an email or resetting a password."""
+
+    __tablename__ = "email_tokens"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    purpose: Mapped[str] = mapped_column(String(20), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class RegistrationSlot(Base):
@@ -244,6 +259,7 @@ class QuizTranslation(Base):
     lang: Mapped[str] = mapped_column(String(5), nullable=False)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     description: Mapped[str] = mapped_column(String(1000), nullable=False, default="")
+    seo_text: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
 
     quiz: Mapped[Quiz] = relationship(back_populates="translations")
 
