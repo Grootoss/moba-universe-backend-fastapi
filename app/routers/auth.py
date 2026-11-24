@@ -14,7 +14,7 @@ from app.client_ip import client_ip
 from app.config import get_settings
 from app.database import get_db
 from app.deps import get_current_user, require_admin
-from app.mailer import MailDeliveryError, send_email
+from app.mailer import send_email
 from app.models import EmailToken, ModerationStatus, User, UserProfile, UserRole
 from app.rate_limit import (
     assert_login_allowed,
@@ -207,10 +207,7 @@ def resend_verification(body: ForgotPasswordIn, db: Session = Depends(get_db)):
     if user and not user.email_verified:
         token = _issue_token(db, user, "verify", 24)
         db.commit()
-        try:
-            _send_verify(user, token, body.lang)
-        except (MailDeliveryError, OSError, TimeoutError):
-            logger.exception("verification mail failed")
+        _deliver(lambda: _send_verify(user, token, body.lang))
     return MessageOut(detail="If the account exists and is not confirmed, a new letter was sent")
 
 
@@ -220,17 +217,11 @@ def forgot_password(body: ForgotPasswordIn, db: Session = Depends(get_db)):
     if user and user.email_verified:
         token = _issue_token(db, user, "reset", 2)
         db.commit()
-        try:
-            _send_reset(user, token, body.lang)
-        except (MailDeliveryError, OSError, TimeoutError):
-            logger.exception("password reset mail failed")
+        _deliver(lambda: _send_reset(user, token, body.lang))
     elif user and not user.email_verified:
         token = _issue_token(db, user, "verify", 24)
         db.commit()
-        try:
-            _send_verify(user, token, body.lang)
-        except (MailDeliveryError, OSError, TimeoutError):
-            logger.exception("verification mail failed")
+        _deliver(lambda: _send_verify(user, token, body.lang))
     return MessageOut(detail="If the account exists, a letter was sent")
 
 
