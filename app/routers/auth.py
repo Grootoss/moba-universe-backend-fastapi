@@ -1,6 +1,7 @@
 """Registration, sign-in, email confirmation, and password reset."""
 
 import hashlib
+import logging
 import secrets
 from datetime import UTC, datetime, timedelta
 
@@ -13,7 +14,7 @@ from app.client_ip import client_ip
 from app.config import get_settings
 from app.database import get_db
 from app.deps import get_current_user, require_admin
-from app.mailer import send_email
+from app.mailer import MailDeliveryError, send_email
 from app.models import EmailToken, ModerationStatus, User, UserProfile, UserRole
 from app.rate_limit import (
     assert_login_allowed,
@@ -43,6 +44,7 @@ from app.security import (
 )
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
+logger = logging.getLogger(__name__)
 
 
 def _tokens_for(user: User) -> TokenOut:
@@ -134,11 +136,28 @@ def _send_reset(user: User, token: str, lang: str) -> None:
     send_email(user.email, subject, text)
 
 
+def _deliver(action) -> None:
+    try:
+        action()
+    except Exception as exc:
+        logger.exception("outbound mail failed")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Confirmation email could not be sent",
+        ) from exc
+
+
 @router.post("/register", response_model=MessageOut, status_code=status.HTTP_201_CREATED)
 def register(body: RegisterIn, request: Request, db: Session = Depends(get_db)):
     email = body.email.lower()
-    if db.scalar(select(User).where(User.email == email)):
-        raise HTTPException(status_code=400, detail="Email already registered")
+    existing = db.scalar(select(User).where(User.email == email))
+    if existing:
+        if existing.email_verified or not verify_password(body.password, existing.password_hash):
+            raise HTTPException(status_code=400, detail="Email already registered")
+        token = _issue_token(db, existing, "verify", 24)
+        db.commit()
+        _deliver(lambda: _send_verify(existing, token, body.lang))
+        return MessageOut(detail="Confirmation email sent")
     if db.scalar(select(User).where(func.lower(User.username) == body.username.lower())):
         raise HTTPException(status_code=400, detail="Username already taken")
 
@@ -167,7 +186,7 @@ def register(body: RegisterIn, request: Request, db: Session = Depends(get_db)):
     )
     token = _issue_token(db, user, "verify", 24)
     db.commit()
-    _send_verify(user, token, body.lang)
+    _deliver(lambda: _send_verify(user, token, body.lang))
     return MessageOut(detail="Confirmation email sent")
 
 
@@ -188,7 +207,10 @@ def resend_verification(body: ForgotPasswordIn, db: Session = Depends(get_db)):
     if user and not user.email_verified:
         token = _issue_token(db, user, "verify", 24)
         db.commit()
-        _send_verify(user, token, body.lang)
+        try:
+            _send_verify(user, token, body.lang)
+        except (MailDeliveryError, OSError, TimeoutError):
+            logger.exception("verification mail failed")
     return MessageOut(detail="If the account exists and is not confirmed, a new letter was sent")
 
 
@@ -198,11 +220,17 @@ def forgot_password(body: ForgotPasswordIn, db: Session = Depends(get_db)):
     if user and user.email_verified:
         token = _issue_token(db, user, "reset", 2)
         db.commit()
-        _send_reset(user, token, body.lang)
+        try:
+            _send_reset(user, token, body.lang)
+        except (MailDeliveryError, OSError, TimeoutError):
+            logger.exception("password reset mail failed")
     elif user and not user.email_verified:
         token = _issue_token(db, user, "verify", 24)
         db.commit()
-        _send_verify(user, token, body.lang)
+        try:
+            _send_verify(user, token, body.lang)
+        except (MailDeliveryError, OSError, TimeoutError):
+            logger.exception("verification mail failed")
     return MessageOut(detail="If the account exists, a letter was sent")
 
 
