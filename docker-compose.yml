@@ -10,16 +10,6 @@ services:
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,https://mobauniverse.com}
       SITE_URL: ${SITE_URL:-http://localhost:5173}
-      SMTP_HOST: ${SMTP_HOST:-}
-      SMTP_PORT: ${SMTP_PORT:-587}
-      SMTP_USER: ${SMTP_USER:-}
-      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
-      SMTP_FROM: ${SMTP_FROM:-mail@mobauniverse.com}
-      SMTP_TLS: ${SMTP_TLS:-true}
-      IMAP_HOST: ${IMAP_HOST:-}
-      IMAP_PORT: ${IMAP_PORT:-993}
-      IMAP_USER: ${IMAP_USER:-mail@mobauniverse.com}
-      IMAP_PASSWORD: ${IMAP_PASSWORD:-}
       ADMIN_ALLOW_IPS: ${ADMIN_ALLOW_IPS:-}
     extra_hosts:
       # Linux Docker: resolve host.docker.internal → host gateway
