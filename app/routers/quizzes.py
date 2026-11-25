@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.database import get_db
 from app.deps import require_admin
+from app.media import derive_cover_thumb
 from app.models import (
     Quiz,
     QuizOption,
@@ -169,6 +170,7 @@ def _admin_out(quiz: Quiz) -> QuizAdminOut:
         game=quiz.game or "mlbb",
         role=quiz.role or "",
         cover_image=quiz.cover_image,
+        cover_thumb=derive_cover_thumb(quiz.cover_image),
         question_count=len(quiz.questions),
         translations={
             row.lang: QuizCopyIn(title=row.title, description=row.description)
@@ -256,6 +258,7 @@ def list_quizzes(
             game=quiz.game or "mlbb",
             role=quiz.role or "",
             cover_image=quiz.cover_image,
+            cover_thumb=derive_cover_thumb(quiz.cover_image),
             title=_pick(quiz.translations, language, "title"),
             description=_pick(quiz.translations, language, "description"),
             question_count=len(quiz.questions),
@@ -274,6 +277,7 @@ def preview_quiz(slug: str, lang: str = Query(default="ru"), db: Session = Depen
         game=quiz.game or "mlbb",
         role=quiz.role or "",
         cover_image=quiz.cover_image,
+        cover_thumb=derive_cover_thumb(quiz.cover_image),
         title=_pick(quiz.translations, language, "title"),
         description=_pick(quiz.translations, language, "description"),
         seo_text=_pick(quiz.translations, language, "seo_text"),

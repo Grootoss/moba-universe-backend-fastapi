@@ -613,6 +613,7 @@ class QuizAdminOut(BaseModel):
     game: str = "mlbb"
     role: str = ""
     cover_image: str | None = None
+    cover_thumb: str | None = None
     question_count: int
     translations: dict[str, QuizCopyIn]
     questions: list[QuizAdminQuestionOut]
@@ -642,6 +643,7 @@ class QuizCardOut(BaseModel):
     game: str = "mlbb"
     role: str = ""
     cover_image: str | None = None
+    cover_thumb: str | None = None
     title: str
     description: str = ""
     question_count: int
@@ -665,6 +667,7 @@ class QuizPreviewOut(BaseModel):
     game: str = "mlbb"
     role: str = ""
     cover_image: str | None = None
+    cover_thumb: str | None = None
     title: str
     description: str = ""
     seo_text: str = ""
