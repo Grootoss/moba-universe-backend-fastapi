@@ -5,7 +5,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.database import get_db
-from app.deps import require_admin
+from app.deps import get_optional_user, require_admin
 from app.media import derive_cover_thumb
 from app.models import (
     Quiz,
@@ -17,6 +17,7 @@ from app.models import (
     QuizResultTranslation,
     QuizTranslation,
     User,
+    UserQuizResult,
 )
 from app.schemas import (
     QuizAdminCardOut,
@@ -314,8 +315,39 @@ def get_quiz(slug: str, lang: str = Query(default="ru"), db: Session = Depends(g
     return _public_out(_published(db, slug), _lang(lang))
 
 
+def _remember_score(db: Session, user: User, quiz: Quiz, score: int, total: int) -> None:
+    row = db.scalar(
+        select(UserQuizResult).where(
+            UserQuizResult.user_id == user.id,
+            UserQuizResult.quiz_slug == quiz.slug,
+        )
+    )
+    if row is None:
+        db.add(
+            UserQuizResult(
+                user_id=user.id,
+                quiz_slug=quiz.slug,
+                game=quiz.game or "mlbb",
+                role=quiz.role or "",
+                score=score,
+                total=total,
+            )
+        )
+    else:
+        row.game = quiz.game or "mlbb"
+        row.role = quiz.role or ""
+        row.score = score
+        row.total = total
+    db.commit()
+
+
 @public_router.post("/{slug}/submit", response_model=QuizSubmitOut)
-def submit_quiz(slug: str, body: QuizSubmitIn, db: Session = Depends(get_db)):
+def submit_quiz(
+    slug: str,
+    body: QuizSubmitIn,
+    db: Session = Depends(get_db),
+    user: User | None = Depends(get_optional_user),
+):
     quiz = _published(db, slug)
     by_id = {question.id: question for question in quiz.questions}
     seen: set[int] = set()
@@ -368,7 +400,10 @@ def submit_quiz(slug: str, body: QuizSubmitIn, db: Session = Depends(get_db)):
                 body=_pick(band.translations, body.lang, "body"),
             )
             break
-    return QuizSubmitOut(score=score, total=len(quiz.questions), result=result, questions=reviews)
+    total = len(quiz.questions)
+    if user is not None:
+        _remember_score(db, user, quiz, score, total)
+    return QuizSubmitOut(score=score, total=total, result=result, questions=reviews)
 
 
 @admin_router.get("", response_model=QuizAdminPageOut)

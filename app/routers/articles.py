@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.database import get_db
@@ -68,14 +68,28 @@ def list_articles(
 ):
     response.headers["Cache-Control"] = "public, max-age=60"
     filters = [Article.status == ArticleStatus.published.value]
+    active_lang = lang if lang in ("ru", "en") else "ru"
     search = (q or "").strip()
     if search:
-        filters.append(Article.translations.any(ArticleTranslation.title.ilike(f"%{search}%")))
+        escaped = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        like = f"%{escaped}%"
+        filters.append(
+            Article.translations.any(
+                and_(
+                    ArticleTranslation.lang == active_lang,
+                    or_(
+                        ArticleTranslation.title.ilike(like, escape="\\"),
+                        ArticleTranslation.excerpt.ilike(like, escape="\\"),
+                        ArticleTranslation.content.ilike(like, escape="\\"),
+                        ArticleTranslation.mlbb_example.ilike(like, escape="\\"),
+                    ),
+                )
+            )
+        )
     category_slug = (category or "").strip()
     if category_slug:
         filters.append(Article.category.has(Category.slug == category_slug))
 
-    active_lang = lang if lang in ("ru", "en") else "ru"
     total = db.scalar(select(func.count()).select_from(Article).where(*filters)) or 0
     rows = db.execute(
         select(

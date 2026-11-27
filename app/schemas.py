@@ -185,6 +185,15 @@ class SocialLinkOut(BaseModel):
     is_public: bool = False
 
 
+class QuizResultPublicOut(BaseModel):
+    slug: str
+    game: str = "mlbb"
+    role: str = ""
+    title: str
+    score: int
+    total: int
+
+
 class PublicProfileOut(BaseModel):
     id: int
     user_id: int
@@ -198,6 +207,9 @@ class PublicProfileOut(BaseModel):
     is_public: bool | None = None
     contact_status: str | None = None
     is_vip: bool = False
+    party_status: str = "none"
+    voice_chat: str = ""
+    quiz_results: list[QuizResultPublicOut] = Field(default_factory=list)
 
 
 class OwnProfileOut(PublicProfileOut):
@@ -288,6 +300,29 @@ class PublicProfileCardOut(BaseModel):
     nickname: str
     games: list[GameRankOut] = Field(default_factory=list)
     is_vip: bool = False
+    party_status: str = "none"
+    voice_chat: str = ""
+
+
+class ProfilePartyIn(BaseModel):
+    party_status: str = "none"
+    voice_chat: str = ""
+
+    @field_validator("party_status")
+    @classmethod
+    def party_ok(cls, v: str) -> str:
+        value = v.strip().lower()
+        if value not in {"none", "party", "duo", "trio", "full"}:
+            raise ValueError("invalid party status")
+        return value
+
+    @field_validator("voice_chat")
+    @classmethod
+    def voice_ok(cls, v: str) -> str:
+        value = v.strip().lower()
+        if value not in {"", "with", "without"}:
+            raise ValueError("invalid voice chat")
+        return value
 
 
 class PublicProfilePageOut(BaseModel):

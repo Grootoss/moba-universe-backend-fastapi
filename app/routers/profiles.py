@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, load_only, selectinload
 
 from app.database import get_db
@@ -11,9 +11,12 @@ from app.models import (
     ContactRequest,
     ContactRequestStatus,
     ModerationStatus,
+    Quiz,
+    QuizTranslation,
     User,
     UserGameRank,
     UserProfile,
+    UserQuizResult,
     UserRole,
 )
 from app.schemas import (
@@ -24,7 +27,9 @@ from app.schemas import (
     OwnProfileOut,
     ProfileContactsUpdateIn,
     ProfileGamesUpdateIn,
+    ProfilePartyIn,
     ProfileUpdateIn,
+    QuizResultPublicOut,
     PublicProfileCardOut,
     PublicProfileOut,
     PublicProfilePageOut,
@@ -108,7 +113,34 @@ def _to_card(profile: UserProfile) -> PublicProfileCardOut:
         nickname=profile.nickname,
         games=_game_outs(profile),
         is_vip=profile_is_vip(profile),
+        party_status=profile.party_status or "none",
+        voice_chat=profile.voice_chat or "",
     )
+
+
+def _quiz_results(db: Session, user_id: int, lang: str) -> list[QuizResultPublicOut]:
+    language = "en" if lang == "en" else "ru"
+    rows = db.execute(
+        select(UserQuizResult, QuizTranslation.title)
+        .join(Quiz, Quiz.slug == UserQuizResult.quiz_slug)
+        .outerjoin(
+            QuizTranslation,
+            and_(QuizTranslation.quiz_id == Quiz.id, QuizTranslation.lang == language),
+        )
+        .where(UserQuizResult.user_id == user_id)
+        .order_by(UserQuizResult.updated_at.desc(), UserQuizResult.id.desc())
+    ).all()
+    return [
+        QuizResultPublicOut(
+            slug=result.quiz_slug,
+            game=result.game or "mlbb",
+            role=result.role or "",
+            title=title or result.quiz_slug,
+            score=result.score,
+            total=result.total,
+        )
+        for result, title in rows
+    ]
 
 
 def _to_public(
@@ -116,6 +148,7 @@ def _to_public(
     *,
     include_private: bool = False,
     contact_status: str | None = None,
+    quiz_results: list[QuizResultPublicOut] | None = None,
 ) -> PublicProfileOut:
     contacts = _parse_contacts(profile)
     visible = contacts if include_private else [c for c in contacts if c.is_public]
@@ -134,6 +167,9 @@ def _to_public(
         is_public=profile.is_public,
         contact_status=contact_status,
         is_vip=profile_is_vip(profile),
+        party_status=profile.party_status or "none",
+        voice_chat=profile.voice_chat or "",
+        quiz_results=quiz_results or [],
     )
 
 
@@ -295,6 +331,21 @@ def update_my_games(
     return _to_own(user, profile)  # type: ignore[arg-type]
 
 
+@router.put("/me/profile/party", response_model=OwnProfileOut)
+def update_my_party(
+    body: ProfilePartyIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Looking-for-party status. Saved immediately, no moderation."""
+    profile = _ensure_own_profile(db, user)
+    profile.party_status = body.party_status
+    profile.voice_chat = body.voice_chat
+    db.commit()
+    profile = _get_own_profile(db, user.id)
+    return _to_own(user, profile)  # type: ignore[arg-type]
+
+
 @router.put("/me/profile/contacts", response_model=OwnProfileOut)
 def update_my_contacts(
     body: ProfileContactsUpdateIn,
@@ -352,6 +403,11 @@ def list_public_profiles(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     q: str | None = Query(None, max_length=80),
+    game: str | None = Query(None, max_length=20),
+    rank: str | None = Query(None, max_length=80),
+    role: str | None = Query(None, max_length=8),
+    party: str | None = Query(None, max_length=20),
+    voice: str | None = Query(None, max_length=20),
     db: Session = Depends(get_db),
 ):
     response.headers["Cache-Control"] = "public, max-age=30"
@@ -363,6 +419,24 @@ def list_public_profiles(
     search = (q or "").strip()
     if search:
         filters.append(UserProfile.nickname.ilike(_nickname_like(search), escape="\\"))
+    game_slug = (game or "").strip().lower()
+    rank_name = (rank or "").strip()
+    role_slug = (role or "").strip()
+    rank_match = []
+    if game_slug:
+        rank_match.append(UserGameRank.game == game_slug)
+    if rank_name:
+        rank_match.append(UserGameRank.rank == rank_name)
+    if role_slug:
+        rank_match.append(UserGameRank.roles.contains([role_slug]))
+    if rank_match:
+        filters.append(UserProfile.game_ranks.any(and_(*rank_match)))
+    party_status = (party or "").strip().lower()
+    if party_status in {"none", "party", "duo", "trio", "full"}:
+        filters.append(UserProfile.party_status == party_status)
+    voice_chat = (voice or "").strip().lower()
+    if voice_chat in {"with", "without"}:
+        filters.append(UserProfile.voice_chat == voice_chat)
 
     total = (
         db.scalar(
@@ -383,6 +457,8 @@ def list_public_profiles(
                 UserProfile.user_id,
                 UserProfile.nickname,
                 UserProfile.vip_until,
+                UserProfile.party_status,
+                UserProfile.voice_chat,
             ),
             selectinload(UserProfile.game_ranks).load_only(
                 UserGameRank.id,
@@ -408,6 +484,7 @@ def list_public_profiles(
 @router.get("/users/{user_id}", response_model=PublicProfileOut)
 def get_public_profile(
     user_id: int,
+    lang: str = Query("ru"),
     db: Session = Depends(get_db),
     viewer: User | None = Depends(get_optional_user),
 ):
@@ -422,7 +499,11 @@ def get_public_profile(
     if viewer is not None and (
         viewer.id == user_id or viewer.role in (UserRole.admin.value, UserRole.moderator.value)
     ):
-        return _to_public(profile, include_private=True)
+        return _to_public(
+            profile,
+            include_private=True,
+            quiz_results=_quiz_results(db, user_id, lang),
+        )
 
     if not (
         profile.moderation_status == ModerationStatus.approved.value
@@ -442,7 +523,12 @@ def get_public_profile(
         if row is not None:
             contact_status = row.status
             include_private = row.status == ContactRequestStatus.accepted.value
-    return _to_public(profile, include_private=include_private, contact_status=contact_status)
+    return _to_public(
+        profile,
+        include_private=include_private,
+        contact_status=contact_status,
+        quiz_results=_quiz_results(db, user_id, lang),
+    )
 
 
 def _nickname(db: Session, user_id: int) -> str:
