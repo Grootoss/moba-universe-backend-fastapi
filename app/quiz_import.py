@@ -121,8 +121,8 @@ ROLE_ORDER: dict[str, list[str]] = {
 }
 
 
-def cover_for(role: str, index: int) -> str:
-    return f"/images/quiz/{role}-{(index % 4) + 1}.svg"
+def cover_for(slug: str) -> str:
+    return f"/images/{slug}.jpg"
 
 
 def _field(text: str, label: str) -> str:
@@ -150,7 +150,7 @@ def _score_band(cell: str) -> tuple[int, int]:
     return int(match.group(1)), int(match.group(2))
 
 
-def parse_quiz_markdown(text: str, role: str, index: int) -> dict:
+def parse_quiz_markdown(text: str, role: str) -> dict:
     slug = _field(text, "Slug").strip("`")
     title_ru = _field(text, "RU")
     # The first RU/EN pair is the title; description and questions repeat the labels.
@@ -233,7 +233,7 @@ def parse_quiz_markdown(text: str, role: str, index: int) -> dict:
         "slug": slug,
         "game": "mlbb",
         "role": role,
-        "cover_image": cover_for(role, index),
+        "cover_image": cover_for(slug),
         "status": "published",
         "translations": {
             "ru": {"title": title_ru, "description": description_ru},
@@ -247,11 +247,11 @@ def parse_quiz_markdown(text: str, role: str, index: int) -> dict:
 def load_mlbb_folder(folder: Path) -> list[dict]:
     quizzes: list[dict] = []
     for role, slugs in ROLE_ORDER.items():
-        for index, slug in enumerate(slugs):
+        for slug in slugs:
             path = folder / f"{slug}.md"
             if not path.is_file():
                 raise FileNotFoundError(path)
-            quizzes.append(parse_quiz_markdown(path.read_text(encoding="utf-8"), role, index))
+            quizzes.append(parse_quiz_markdown(path.read_text(encoding="utf-8"), role))
     slugs = [quiz["slug"] for quiz in quizzes]
     if len(slugs) != len(set(slugs)):
         raise ValueError("duplicate quiz slug")

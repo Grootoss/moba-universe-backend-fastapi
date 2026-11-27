@@ -27,7 +27,7 @@ def test_mlbb_catalog_loads_and_plays(client, db_session, admin_user):
     assert len(roam_rows) == 20
     assert roam_rows[0]["slug"] == "roam-basics"
     assert roam_rows[0]["question_count"] == 10
-    assert roam_rows[0]["cover_image"].endswith(".svg")
+    assert roam_rows[0]["cover_image"] == "/images/roam-basics.jpg"
 
     for role, count in (("mid", 20), ("jungle", 20), ("exp", 20), ("gold", 20)):
         body = client.get(f"/api/quizzes?game=mlbb&role={role}&lang=en").json()
