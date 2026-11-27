@@ -1,6 +1,8 @@
-from fastapi import APIRouter, Depends, HTTPException, Response
-from sqlalchemy import or_, select
-from sqlalchemy.orm import Session, selectinload
+from datetime import datetime, timedelta, timezone
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session, load_only, selectinload
 
 from app.database import get_db
 from app.deps import get_current_user, get_optional_user
@@ -23,14 +25,46 @@ from app.schemas import (
     ProfileContactsUpdateIn,
     ProfileGamesUpdateIn,
     ProfileUpdateIn,
+    PublicProfileCardOut,
     PublicProfileOut,
+    PublicProfilePageOut,
     RoleOptionOut,
     SocialLinkOut,
+    VisitIn,
+    VisitOut,
 )
 
 router = APIRouter(prefix="/api", tags=["profiles"])
 
 _TELEGRAM_LABELS = frozenset({"telegram", "tg"})
+_VIP_CLICKS = 10
+_VIP_WINDOW = timedelta(hours=24)
+
+
+def _aware(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value
+
+
+def profile_is_vip(profile: UserProfile, now: datetime | None = None) -> bool:
+    until = _aware(profile.vip_until)
+    if until is None:
+        return False
+    return until > (now or datetime.now(timezone.utc))
+
+
+def _countable_path(path: str) -> str | None:
+    value = path.strip()
+    if not value.startswith("/") or len(value) > 255 or "\\" in value:
+        return None
+    if value.startswith("/admin"):
+        return None
+    if value in ("/ru", "/en") or value.startswith("/ru/") or value.startswith("/en/"):
+        return value
+    return None
 
 
 def _parse_contacts(profile: UserProfile) -> list[SocialLinkOut]:
@@ -68,6 +102,15 @@ def _game_outs(profile: UserProfile) -> list[GameRankOut]:
     ]
 
 
+def _to_card(profile: UserProfile) -> PublicProfileCardOut:
+    return PublicProfileCardOut(
+        user_id=profile.user_id,
+        nickname=profile.nickname,
+        games=_game_outs(profile),
+        is_vip=profile_is_vip(profile),
+    )
+
+
 def _to_public(
     profile: UserProfile,
     *,
@@ -90,6 +133,7 @@ def _to_public(
         moderation_status=profile.moderation_status,
         is_public=profile.is_public,
         contact_status=contact_status,
+        is_vip=profile_is_vip(profile),
     )
 
 
@@ -151,6 +195,49 @@ def profile_options():
         game: [RoleOptionOut.model_validate(item) for item in items] for game, items in ROLES.items()
     }
     return GameOptionsOut(games=GAMES, ranks=RANKS, roles=roles)
+
+
+@router.post("/me/visits", response_model=VisitOut)
+def record_visit(
+    body: VisitIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Count a page change for the signed-in user. Ten changes grant VIP for 24 hours."""
+    now = datetime.now(timezone.utc)
+    path = _countable_path(body.path)
+    profile = db.scalar(select(UserProfile).where(UserProfile.user_id == user.id))
+    if profile is not None and (path is None or path == profile.nav_last_path):
+        return VisitOut(
+            nav_count=int(profile.nav_count or 0),
+            is_vip=profile_is_vip(profile, now),
+            vip_until=_aware(profile.vip_until),
+        )
+    if profile is None:
+        profile = _ensure_own_profile(db, user)
+    profile = db.scalar(
+        select(UserProfile).where(UserProfile.user_id == user.id).with_for_update()
+    )
+    if profile is None:
+        raise HTTPException(status_code=500, detail="Failed to create profile")
+    same_path = path is not None and path == profile.nav_last_path
+    if path is not None and not same_path:
+        profile.nav_count = int(profile.nav_count or 0) + 1
+        profile.nav_last_path = path
+        profile.nav_last_at = now
+        if profile.nav_count >= _VIP_CLICKS:
+            profile.nav_count = 0
+            current_until = _aware(profile.vip_until)
+            start = current_until if current_until and current_until > now else now
+            profile.vip_until = start + _VIP_WINDOW
+        db.commit()
+        db.refresh(profile)
+
+    return VisitOut(
+        nav_count=int(profile.nav_count or 0),
+        is_vip=profile_is_vip(profile, now),
+        vip_until=_aware(profile.vip_until),
+    )
 
 
 @router.get("/me/profile", response_model=OwnProfileOut)
@@ -254,23 +341,68 @@ def cancel_my_profile(user: User = Depends(get_current_user), db: Session = Depe
     return _to_own(user, profile)  # type: ignore[arg-type]
 
 
-@router.get("/users", response_model=list[PublicProfileOut])
-def list_public_profiles(response: Response, db: Session = Depends(get_db)):
+def _nickname_like(value: str) -> str:
+    escaped = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
+@router.get("/users", response_model=PublicProfilePageOut)
+def list_public_profiles(
+    response: Response,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    q: str | None = Query(None, max_length=80),
+    db: Session = Depends(get_db),
+):
     response.headers["Cache-Control"] = "public, max-age=30"
     filters = [
         UserProfile.moderation_status == ModerationStatus.approved.value,
         UserProfile.is_public.is_(True),
         User.role.not_in((UserRole.admin.value, UserRole.moderator.value)),
     ]
+    search = (q or "").strip()
+    if search:
+        filters.append(UserProfile.nickname.ilike(_nickname_like(search), escape="\\"))
 
+    total = (
+        db.scalar(
+            select(func.count())
+            .select_from(UserProfile)
+            .join(User, UserProfile.user_id == User.id)
+            .where(*filters)
+        )
+        or 0
+    )
     rows = db.scalars(
         select(UserProfile)
         .join(User, UserProfile.user_id == User.id)
         .where(*filters)
-        .options(selectinload(UserProfile.game_ranks))
+        .options(
+            load_only(
+                UserProfile.id,
+                UserProfile.user_id,
+                UserProfile.nickname,
+                UserProfile.vip_until,
+            ),
+            selectinload(UserProfile.game_ranks).load_only(
+                UserGameRank.id,
+                UserGameRank.profile_id,
+                UserGameRank.game,
+                UserGameRank.rank,
+                UserGameRank.roles,
+                UserGameRank.sort_order,
+            ),
+        )
         .order_by(UserProfile.user_id)
+        .offset((page - 1) * page_size)
+        .limit(page_size)
     ).all()
-    return [_to_public(p) for p in rows]
+    return PublicProfilePageOut(
+        items=[_to_card(p) for p in rows],
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
 
 
 @router.get("/users/{user_id}", response_model=PublicProfileOut)

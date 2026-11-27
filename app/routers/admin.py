@@ -8,6 +8,7 @@ from app.database import get_db
 from app.indexnow import article_urls, notify_indexnow
 from app.deps import require_admin, require_moderator
 from app.media import derive_cover_thumb
+from app.routers.profiles import profile_is_vip
 from app.models import (
     Article,
     ArticleStatus,
@@ -75,6 +76,7 @@ def _profile_admin(profile: UserProfile) -> AdminProfileOut:
         moderation_status=profile.moderation_status,
         moderation_note=profile.moderation_note or "",
         is_public=profile.is_public,
+        is_vip=profile_is_vip(profile),
         profile_edit_unlocked=bool(user.profile_edit_unlocked) if user else False,
     )
 

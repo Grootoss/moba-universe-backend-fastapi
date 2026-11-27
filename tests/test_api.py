@@ -353,11 +353,24 @@ def test_list_public_users(client, db_session, regular_user):
 
     res = client.get("/api/users")
     assert res.status_code == 200
-    nicks = {u["nickname"] for u in res.json()}
+    body = res.json()
+    assert body["page"] == 1
+    assert body["page_size"] == 20
+    assert body["total"] == 2
+    nicks = {u["nickname"] for u in body["items"]}
     assert "GoldCarry" in nicks
     assert "MidOnly" in nicks
-    gold = next(u for u in res.json() if u["nickname"] == "GoldCarry")
+    gold = next(u for u in body["items"] if u["nickname"] == "GoldCarry")
     assert gold["games"][0]["rank"] == "Mythic"
+
+    second = client.get("/api/users?page=2")
+    assert second.status_code == 200
+    assert second.json()["items"] == []
+    assert second.json()["total"] == 2
+
+    found = client.get("/api/users?q=gold")
+    assert found.status_code == 200
+    assert [u["nickname"] for u in found.json()["items"]] == ["GoldCarry"]
 
 
 def test_contact_request_flow(client, db_session, regular_user):
@@ -567,6 +580,45 @@ def test_hub_html_and_clean_article(client, published_article, db_session):
     body = public.json()["translations"]["ru"]["text"].lower()
     assert "alert(1)" not in body
     assert "<script" not in body
+
+
+def test_ten_page_visits_grant_vip(client, db_session, regular_user):
+    from datetime import datetime, timedelta, timezone
+
+    from sqlalchemy import select
+
+    from app.models import UserProfile
+    from tests.conftest import auth_header
+
+    headers = auth_header(client, regular_user.email, "player1")
+    for index in range(9):
+        res = client.post("/api/me/visits", json={"path": f"/ru/page-{index}"}, headers=headers)
+        assert res.status_code == 200, res.text
+        assert res.json()["is_vip"] is False
+        assert res.json()["nav_count"] == index + 1
+
+    repeat = client.post("/api/me/visits", json={"path": "/ru/page-8"}, headers=headers)
+    assert repeat.status_code == 200
+    assert repeat.json()["nav_count"] == 9
+
+    done = client.post("/api/me/visits", json={"path": "/ru/page-9"}, headers=headers)
+    assert done.status_code == 200, done.text
+    body = done.json()
+    assert body["is_vip"] is True
+    assert body["nav_count"] == 0
+    until = datetime.fromisoformat(body["vip_until"])
+    assert until > datetime.now(timezone.utc) + timedelta(hours=23)
+
+    profile = db_session.scalar(select(UserProfile).where(UserProfile.user_id == regular_user.id))
+    assert profile is not None
+    profile.moderation_status = "approved"
+    profile.is_public = True
+    profile.nickname = profile.nickname or "Player"
+    db_session.commit()
+
+    public = client.get(f"/api/users/{regular_user.id}")
+    assert public.status_code == 200
+    assert public.json()["is_vip"] is True
 
 
 def test_profile_options_include_roles(client):

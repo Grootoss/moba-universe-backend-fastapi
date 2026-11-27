@@ -234,6 +234,15 @@ def _public_out(quiz: Quiz, lang: str) -> QuizPublicOut:
     )
 
 
+def _question_count():
+    return (
+        select(func.count(QuizQuestion.id))
+        .where(QuizQuestion.quiz_id == Quiz.id)
+        .correlate(Quiz)
+        .scalar_subquery()
+    )
+
+
 @public_router.get("", response_model=list[QuizCardOut])
 def list_quizzes(
     response: Response,
@@ -244,13 +253,15 @@ def list_quizzes(
 ):
     response.headers["Cache-Control"] = "public, max-age=60"
     language = _lang(lang)
-    stmt = select(Quiz).where(Quiz.status == "published")
+    stmt = select(Quiz, _question_count().label("question_count")).where(Quiz.status == "published")
     if game:
         stmt = stmt.where(Quiz.game == game.strip())
     if role:
         stmt = stmt.where(Quiz.role == role.strip())
-    rows = db.scalars(
-        stmt.options(selectinload(Quiz.translations), selectinload(Quiz.questions)).order_by(Quiz.id.asc())
+    rows = db.execute(
+        stmt.options(
+            selectinload(Quiz.translations).load_only(QuizTranslation.lang, QuizTranslation.title),
+        ).order_by(Quiz.id.asc())
     ).all()
     return [
         QuizCardOut(
@@ -259,19 +270,32 @@ def list_quizzes(
             role=quiz.role or "",
             cover_image=quiz.cover_image,
             cover_thumb=derive_cover_thumb(quiz.cover_image),
-            title=_pick(quiz.translations, language, "title"),
-            description=_pick(quiz.translations, language, "description"),
-            question_count=len(quiz.questions),
+            title=_pick(quiz.translations, language, "title") or quiz.slug,
+            question_count=int(count or 0),
         )
-        for quiz in rows
+        for quiz, count in rows
     ]
 
 
 @public_router.get("/{slug}/preview", response_model=QuizPreviewOut)
 def preview_quiz(slug: str, lang: str = Query(default="ru"), db: Session = Depends(get_db)):
     """Indexable start page: title and description, no questions or answers."""
-    quiz = _published(db, slug)
     language = _lang(lang)
+    row = db.execute(
+        select(Quiz, _question_count().label("question_count"))
+        .where(Quiz.slug == slug, Quiz.status == "published")
+        .options(
+            selectinload(Quiz.translations).load_only(
+                QuizTranslation.lang,
+                QuizTranslation.title,
+                QuizTranslation.description,
+                QuizTranslation.seo_text,
+            )
+        )
+    ).first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Test not found")
+    quiz, count = row
     return QuizPreviewOut(
         slug=quiz.slug,
         game=quiz.game or "mlbb",
@@ -281,7 +305,7 @@ def preview_quiz(slug: str, lang: str = Query(default="ru"), db: Session = Depen
         title=_pick(quiz.translations, language, "title"),
         description=_pick(quiz.translations, language, "description"),
         seo_text=_pick(quiz.translations, language, "seo_text"),
-        question_count=len(quiz.questions),
+        question_count=int(count or 0),
     )
 
 

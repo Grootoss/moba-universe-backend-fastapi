@@ -197,6 +197,7 @@ class PublicProfileOut(BaseModel):
     moderation_status: str | None = None
     is_public: bool | None = None
     contact_status: str | None = None
+    is_vip: bool = False
 
 
 class OwnProfileOut(PublicProfileOut):
@@ -278,6 +279,32 @@ class ContactUserOut(BaseModel):
 class ContactsListOut(BaseModel):
     incoming: list[ContactUserOut] = Field(default_factory=list)
     outgoing: list[ContactUserOut] = Field(default_factory=list)
+
+
+class PublicProfileCardOut(BaseModel):
+    """Catalog row. The full bio and contacts stay on the profile page."""
+
+    user_id: int
+    nickname: str
+    games: list[GameRankOut] = Field(default_factory=list)
+    is_vip: bool = False
+
+
+class PublicProfilePageOut(BaseModel):
+    items: list[PublicProfileCardOut]
+    total: int
+    page: int
+    page_size: int
+
+
+class VisitIn(BaseModel):
+    path: str = Field(min_length=1, max_length=255)
+
+
+class VisitOut(BaseModel):
+    nav_count: int
+    is_vip: bool
+    vip_until: datetime | None = None
 
 
 class AdminProfileOut(PublicProfileOut):
@@ -458,10 +485,6 @@ class GameOptionsOut(BaseModel):
     games: list[dict[str, str]]
     ranks: dict[str, list[str]]
     roles: dict[str, list[RoleOptionOut]] = Field(default_factory=dict)
-
-
-class ErrorOut(BaseModel):
-    detail: str
 
 
 _QUIZ_SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
@@ -645,7 +668,6 @@ class QuizCardOut(BaseModel):
     cover_image: str | None = None
     cover_thumb: str | None = None
     title: str
-    description: str = ""
     question_count: int
 
 

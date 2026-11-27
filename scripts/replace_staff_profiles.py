@@ -1,8 +1,10 @@
 """Replace staff test accounts 3–22. Does not touch ids 1, 2, or 23+.
 
-Run on the server, from the backend directory, with DATABASE_URL available:
+Run on the server from the backend directory. Host Python has no packages;
+the image does. The new file is not inside the image until the next build:
 
-    python scripts/replace_staff_profiles.py
+    docker compose cp scripts/replace_staff_profiles.py backend:/app/scripts/replace_staff_profiles.py
+    docker compose exec backend python scripts/replace_staff_profiles.py
 
 Password for every replaced account is 10203040. Emails are
 tester3@mobauniverse.com … tester22@mobauniverse.com. Mail is already confirmed.
