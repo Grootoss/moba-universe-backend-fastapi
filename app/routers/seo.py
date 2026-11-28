@@ -72,6 +72,8 @@ def _hub_entries(base: str) -> list[tuple[str, str, str, str | None]]:
         ("/ru/users", "/en/users"),
         ("/ru/privacy", "/en/privacy"),
         ("/ru/terms", "/en/terms"),
+        ("/ru/about", "/en/about"),
+        ("/ru/links", "/en/links"),
     )
     entries: list[tuple[str, str, str, str | None]] = []
     for ru_path, en_path in pairs:

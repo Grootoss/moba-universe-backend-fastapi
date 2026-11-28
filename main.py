@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 
 from app.client_ip import client_ip
 from app.config import get_settings
-from app.routers import admin, articles, auth, categories, mailbox, profiles, quizzes, seo
+from app.routers import admin, articles, auth, categories, mailbox, pages, profiles, quizzes, seo
 
 settings = get_settings()
 _expose_docs = os.getenv("EXPOSE_API_DOCS", "").lower() in {"1", "true", "yes"}
@@ -34,6 +34,8 @@ app.include_router(admin.router)
 app.include_router(mailbox.router)
 app.include_router(quizzes.public_router)
 app.include_router(quizzes.admin_router)
+app.include_router(pages.public_router)
+app.include_router(pages.admin_router)
 app.include_router(seo.router)
 
 

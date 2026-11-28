@@ -231,6 +231,8 @@ def test_sitemap_includes_published_article(client, published_article):
     assert "/en/evergreen/mythic-guide" in res.text
     assert "/ru/evergreen" in res.text
     assert "/en/evergreen" in res.text
+    assert "/ru/about" in res.text
+    assert "/en/links" in res.text
     assert "/ru</loc>" in res.text
     assert "/en</loc>" in res.text
     base = get_settings().site_url.rstrip("/")
@@ -410,18 +412,19 @@ def test_contact_request_flow(client, db_session, regular_user):
     assert req.json()["contacts"] is None
 
     other_headers = auth_header(client, other.email, "secret12")
-    inbox = client.get("/api/me/contacts", headers=other_headers)
+    inbox = client.get("/api/me/contacts?view=unapproved", headers=other_headers)
     assert inbox.status_code == 200
-    assert len(inbox.json()["incoming"]) == 1
-    request_id = inbox.json()["incoming"][0]["request_id"]
+    assert inbox.json()["page_size"] == 20
+    assert inbox.json()["total"] == 1
+    request_id = inbox.json()["items"][0]["request_id"]
 
     accepted = client.post(f"/api/me/contacts/{request_id}/accept", headers=other_headers)
     assert accepted.status_code == 200
     assert accepted.json()["status"] == "accepted"
 
-    mine = client.get("/api/me/contacts", headers=headers)
+    mine = client.get("/api/me/contacts?view=sent", headers=headers)
     assert mine.status_code == 200
-    outgoing = mine.json()["outgoing"]
+    outgoing = mine.json()["items"]
     assert outgoing[0]["status"] == "accepted"
     urls = {c["url"] for c in outgoing[0]["contacts"]}
     assert "https://t.me/secret" in urls
@@ -431,6 +434,78 @@ def test_contact_request_flow(client, db_session, regular_user):
     assert shared.json()["contact_status"] == "accepted"
     shared_urls = {c["url"] for c in shared.json()["contacts"]}
     assert "https://t.me/secret" in shared_urls
+
+    removed = client.delete(f"/api/me/contacts/{request_id}", headers=other_headers)
+    assert removed.status_code == 200
+    assert removed.json()["status"] == "deleted"
+    closed = client.get(f"/api/users/{other.id}", headers=headers)
+    closed_labels = {c["label"] for c in closed.json()["contacts"]}
+    assert "Telegram" not in closed_labels
+    deleted = client.get("/api/me/contacts?view=deleted", headers=other_headers)
+    assert deleted.json()["total"] == 1
+    sent = client.get("/api/me/contacts?view=sent", headers=headers)
+    assert sent.json()["total"] == 0
+
+
+def test_deleted_contact_requests_expire(client, db_session, regular_user):
+    from datetime import datetime, timedelta, timezone
+
+    from app.models import ContactRequest, User
+    from app.security import hash_password
+    from tests.conftest import auth_header
+
+    other = User(
+        email="expire@example.com",
+        username="expireu",
+        password_hash=hash_password("secret12"),
+        role="user",
+    )
+    db_session.add(other)
+    db_session.commit()
+    db_session.add(
+        ContactRequest(
+            requester_id=regular_user.id,
+            target_id=other.id,
+            status="deleted",
+            deleted_at=datetime.now(timezone.utc) - timedelta(days=31),
+        )
+    )
+    db_session.commit()
+    headers = auth_header(client, regular_user.email, "player1")
+    page = client.get("/api/me/contacts?view=deleted", headers=headers)
+    assert page.status_code == 200
+    assert page.json()["total"] == 0
+
+
+def test_role_names_hide_the_stored_number(client):
+    options = client.get("/api/profile/options")
+    assert options.status_code == 200
+    roam = options.json()["roles"]["mlbb"][4]
+    assert roam["slug"] == "5"
+    assert roam["number"] == 5
+    assert roam["name_en"] == "Roam"
+    assert roam["name_ru"] == "Роум"
+
+
+def test_profile_can_hide_quiz_results(client, db_session, regular_user):
+    from tests.conftest import auth_header
+
+    _publish_profile(db_session, regular_user, "ScoreNick")
+    headers = auth_header(client, regular_user.email, "player1")
+    hidden = client.put("/api/me/profile/tests", headers=headers, json={"show_quiz_results": False})
+    assert hidden.status_code == 200, hidden.text
+    assert hidden.json()["show_quiz_results"] is False
+
+    public = client.get(f"/api/users/{regular_user.id}")
+    assert public.status_code == 200
+    assert public.json()["quiz_results"] == []
+
+    owner = client.get(f"/api/users/{regular_user.id}", headers=headers)
+    assert owner.status_code == 200
+    assert owner.json()["quiz_results"] == []
+    mine = client.get("/api/me/profile", headers=headers)
+    assert mine.status_code == 200
+    assert mine.json()["show_quiz_results"] is False
 
 
 def test_save_only_telegram_and_discord(client, regular_user):
@@ -628,4 +703,54 @@ def test_profile_options_include_roles(client):
     assert "mlbb" in data["roles"]
     assert len(data["roles"]["mlbb"]) == 5
     assert data["roles"]["mlbb"][0]["slug"] == "1"
+
+
+def test_about_and_links_pages(client, admin_user):
+    from tests.conftest import auth_header
+
+    about = client.get("/api/pages/about?lang=ru")
+    assert about.status_code == 200
+    assert about.json()["h1"] == "О сайте"
+    assert about.json()["body"] == "Страница в разработке"
+    english = client.get("/api/pages/links?lang=en")
+    assert english.json()["body"] == "Page in development"
+
+    headers = auth_header(client, admin_user.email, "adminpass")
+    saved = client.put(
+        "/api/admin/pages/about",
+        headers=headers,
+        json={
+            "copies": [
+                {
+                    "lang": "ru",
+                    "title": "О сайте",
+                    "h1": "О нас",
+                    "body": "Текст",
+                    "blocks": [
+                        {"kind": "link", "label": "YouTube", "url": "https://youtube.com/@Rootoss"},
+                        {"kind": "youtube", "label": "Ролик", "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"},
+                        {"kind": "image", "label": "Обложка", "url": "/images/roles-03.png"},
+                    ],
+                },
+                {"lang": "en", "title": "About", "h1": "About", "body": "Text", "blocks": []},
+            ]
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    public = client.get("/api/pages/about?lang=ru")
+    kinds = [block["kind"] for block in public.json()["blocks"]]
+    assert kinds == ["link", "youtube", "image"]
+    assert public.json()["blocks"][1]["url"] == "dQw4w9WgXcQ"
+
+    rejected = client.put(
+        "/api/admin/pages/links",
+        headers=headers,
+        json={
+            "copies": [
+                {"lang": "ru", "title": "Ссылки", "h1": "Ссылки", "body": "", "blocks": [{"kind": "youtube", "label": "", "url": "https://example.com"}]},
+                {"lang": "en", "title": "Links", "h1": "Links", "body": "", "blocks": []},
+            ]
+        },
+    )
+    assert rejected.status_code == 422
 

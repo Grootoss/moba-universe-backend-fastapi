@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.orm import Session, load_only, selectinload
 
 from app.database import get_db
@@ -20,14 +20,15 @@ from app.models import (
     UserRole,
 )
 from app.schemas import (
+    ContactPageOut,
     ContactUserOut,
-    ContactsListOut,
     GameOptionsOut,
     GameRankOut,
     OwnProfileOut,
     ProfileContactsUpdateIn,
     ProfileGamesUpdateIn,
     ProfilePartyIn,
+    ProfileTestsIn,
     ProfileUpdateIn,
     QuizResultPublicOut,
     PublicProfileCardOut,
@@ -202,8 +203,12 @@ def _can_edit(_user: User, profile: UserProfile) -> bool:
     )
 
 
-def _to_own(user: User, profile: UserProfile) -> OwnProfileOut:
-    public = _to_public(profile, include_private=True)
+def _to_own(user: User, profile: UserProfile, db: Session, lang: str = "ru") -> OwnProfileOut:
+    public = _to_public(
+        profile,
+        include_private=True,
+        quiz_results=_quiz_results(db, user.id, lang),
+    )
     data = public.model_dump()
     data.update(
         {
@@ -212,6 +217,7 @@ def _to_own(user: User, profile: UserProfile) -> OwnProfileOut:
             "is_public": profile.is_public,
             "profile_edit_unlocked": user.profile_edit_unlocked,
             "can_edit": _can_edit(user, profile),
+            "show_quiz_results": bool(profile.show_quiz_results),
         }
     )
     return OwnProfileOut(**data)
@@ -277,9 +283,13 @@ def record_visit(
 
 
 @router.get("/me/profile", response_model=OwnProfileOut)
-def get_my_profile(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def get_my_profile(
+    lang: str = Query("ru"),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     profile = _ensure_own_profile(db, user)
-    return _to_own(user, profile)
+    return _to_own(user, profile, db, lang)
 
 
 @router.put("/me/profile", response_model=OwnProfileOut)
@@ -304,7 +314,7 @@ def update_my_profile(
         profile.moderation_note = ""
     db.commit()
     profile = _get_own_profile(db, user.id)
-    return _to_own(user, profile)  # type: ignore[arg-type]
+    return _to_own(user, profile, db)  # type: ignore[arg-type]
 
 
 @router.put("/me/profile/games", response_model=OwnProfileOut)
@@ -328,7 +338,7 @@ def update_my_games(
         )
     db.commit()
     profile = _get_own_profile(db, user.id)
-    return _to_own(user, profile)  # type: ignore[arg-type]
+    return _to_own(user, profile, db)  # type: ignore[arg-type]
 
 
 @router.put("/me/profile/party", response_model=OwnProfileOut)
@@ -343,7 +353,7 @@ def update_my_party(
     profile.voice_chat = body.voice_chat
     db.commit()
     profile = _get_own_profile(db, user.id)
-    return _to_own(user, profile)  # type: ignore[arg-type]
+    return _to_own(user, profile, db)  # type: ignore[arg-type]
 
 
 @router.put("/me/profile/contacts", response_model=OwnProfileOut)
@@ -359,7 +369,7 @@ def update_my_contacts(
     profile.telegram_url = telegram.url if telegram else None
     db.commit()
     profile = _get_own_profile(db, user.id)
-    return _to_own(user, profile)  # type: ignore[arg-type]
+    return _to_own(user, profile, db)  # type: ignore[arg-type]
 
 
 @router.post("/me/profile/submit", response_model=OwnProfileOut)
@@ -375,7 +385,7 @@ def submit_my_profile(user: User = Depends(get_current_user), db: Session = Depe
     profile.is_public = False
     db.commit()
     profile = _get_own_profile(db, user.id)
-    return _to_own(user, profile)  # type: ignore[arg-type]
+    return _to_own(user, profile, db)  # type: ignore[arg-type]
 
 
 @router.post("/me/profile/cancel", response_model=OwnProfileOut)
@@ -389,7 +399,22 @@ def cancel_my_profile(user: User = Depends(get_current_user), db: Session = Depe
     profile.is_public = False
     db.commit()
     profile = _get_own_profile(db, user.id)
-    return _to_own(user, profile)  # type: ignore[arg-type]
+    return _to_own(user, profile, db)  # type: ignore[arg-type]
+
+
+@router.put("/me/profile/tests", response_model=OwnProfileOut)
+def update_my_tests(
+    body: ProfileTestsIn,
+    lang: str = Query("ru"),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Show or hide saved test scores on the public profile. Answers stay private."""
+    profile = _ensure_own_profile(db, user)
+    profile.show_quiz_results = body.show_quiz_results
+    db.commit()
+    profile = _get_own_profile(db, user.id)
+    return _to_own(user, profile, db, lang)  # type: ignore[arg-type]
 
 
 def _nickname_like(value: str) -> str:
@@ -496,13 +521,15 @@ def get_public_profile(
     if not profile:
         raise HTTPException(status_code=404, detail="Profile not found")
 
+    quiz_results = _quiz_results(db, user_id, lang) if profile.show_quiz_results else []
+
     if viewer is not None and (
         viewer.id == user_id or viewer.role in (UserRole.admin.value, UserRole.moderator.value)
     ):
         return _to_public(
             profile,
             include_private=True,
-            quiz_results=_quiz_results(db, user_id, lang),
+            quiz_results=quiz_results,
         )
 
     if not (
@@ -527,7 +554,7 @@ def get_public_profile(
         profile,
         include_private=include_private,
         contact_status=contact_status,
-        quiz_results=_quiz_results(db, user_id, lang),
+        quiz_results=quiz_results,
     )
 
 
@@ -562,6 +589,7 @@ def request_contacts(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    _purge_deleted_contacts(db)
     if user_id == user.id:
         raise HTTPException(status_code=400, detail="Cannot request your own contacts")
     if not db.get(User, user_id):
@@ -581,29 +609,79 @@ def request_contacts(
         db.add(row)
         db.commit()
         db.refresh(row)
-    elif row.status == ContactRequestStatus.declined.value:
+    elif row.status in (
+        ContactRequestStatus.declined.value,
+        ContactRequestStatus.deleted.value,
+    ):
         row.status = ContactRequestStatus.pending.value
+        row.deleted_at = None
         db.commit()
         db.refresh(row)
     return _contact_out(db, row, user.id)
 
 
-@router.get("/me/contacts", response_model=ContactsListOut)
-def my_contacts(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+_CONTACT_PAGE = 20
+_DELETED_KEEP = timedelta(days=30)
+_CONTACT_VIEWS = {"unapproved", "approved", "deleted", "sent"}
+
+
+def _purge_deleted_contacts(db: Session) -> None:
+    cutoff = datetime.now(timezone.utc) - _DELETED_KEEP
+    db.execute(
+        delete(ContactRequest).where(
+            ContactRequest.status == ContactRequestStatus.deleted.value,
+            ContactRequest.deleted_at.is_not(None),
+            ContactRequest.deleted_at < cutoff,
+        )
+    )
+    db.commit()
+
+
+@router.get("/me/contacts", response_model=ContactPageOut)
+def my_contacts(
+    view: str = Query("unapproved"),
+    page: int = Query(1, ge=1),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if view not in _CONTACT_VIEWS:
+        raise HTTPException(status_code=400, detail="invalid contact view")
+    _purge_deleted_contacts(db)
+    stmt = select(ContactRequest)
+    if view == "unapproved":
+        stmt = stmt.where(
+            ContactRequest.target_id == user.id,
+            ContactRequest.status.in_(
+                (ContactRequestStatus.pending.value, ContactRequestStatus.declined.value)
+            ),
+        )
+    elif view == "approved":
+        stmt = stmt.where(
+            ContactRequest.target_id == user.id,
+            ContactRequest.status == ContactRequestStatus.accepted.value,
+        )
+    elif view == "deleted":
+        stmt = stmt.where(
+            or_(ContactRequest.requester_id == user.id, ContactRequest.target_id == user.id),
+            ContactRequest.status == ContactRequestStatus.deleted.value,
+        )
+    else:
+        stmt = stmt.where(
+            ContactRequest.requester_id == user.id,
+            ContactRequest.status != ContactRequestStatus.deleted.value,
+        )
+    total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     rows = db.scalars(
-        select(ContactRequest)
-        .where(or_(ContactRequest.requester_id == user.id, ContactRequest.target_id == user.id))
-        .order_by(ContactRequest.id)
+        stmt.order_by(ContactRequest.updated_at.desc(), ContactRequest.id.desc())
+        .offset((page - 1) * _CONTACT_PAGE)
+        .limit(_CONTACT_PAGE)
     ).all()
-    incoming: list[ContactUserOut] = []
-    outgoing: list[ContactUserOut] = []
-    for row in rows:
-        item = _contact_out(db, row, user.id)
-        if row.target_id == user.id:
-            incoming.append(item)
-        else:
-            outgoing.append(item)
-    return ContactsListOut(incoming=incoming, outgoing=outgoing)
+    return ContactPageOut(
+        items=[_contact_out(db, row, user.id) for row in rows],
+        total=int(total),
+        page=page,
+        page_size=_CONTACT_PAGE,
+    )
 
 
 @router.post("/me/contacts/{request_id}/accept", response_model=ContactUserOut)
@@ -615,6 +693,8 @@ def accept_contact_request(
     row = db.get(ContactRequest, request_id)
     if row is None or row.target_id != user.id:
         raise HTTPException(status_code=404, detail="Request not found")
+    if row.status == ContactRequestStatus.deleted.value:
+        raise HTTPException(status_code=400, detail="Request is deleted")
     row.status = ContactRequestStatus.accepted.value
     db.commit()
     db.refresh(row)
@@ -630,7 +710,26 @@ def decline_contact_request(
     row = db.get(ContactRequest, request_id)
     if row is None or row.target_id != user.id:
         raise HTTPException(status_code=404, detail="Request not found")
+    if row.status == ContactRequestStatus.deleted.value:
+        raise HTTPException(status_code=400, detail="Request is deleted")
     row.status = ContactRequestStatus.declined.value
     db.commit()
     db.refresh(row)
+    return _contact_out(db, row, user.id)
+
+
+@router.delete("/me/contacts/{request_id}", response_model=ContactUserOut)
+def delete_contact_request(
+    request_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    row = db.get(ContactRequest, request_id)
+    if row is None or user.id not in (row.requester_id, row.target_id):
+        raise HTTPException(status_code=404, detail="Request not found")
+    if row.status != ContactRequestStatus.deleted.value:
+        row.status = ContactRequestStatus.deleted.value
+        row.deleted_at = datetime.now(timezone.utc)
+        db.commit()
+        db.refresh(row)
     return _contact_out(db, row, user.id)

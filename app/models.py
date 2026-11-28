@@ -51,6 +51,7 @@ class ContactRequestStatus(str, enum.Enum):
     pending = "pending"
     accepted = "accepted"
     declined = "declined"
+    deleted = "deleted"
 
 
 class User(Base):
@@ -133,6 +134,9 @@ class UserProfile(Base):
     vip_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     party_status: Mapped[str] = mapped_column(String(20), nullable=False, default="none", server_default="none")
     voice_chat: Mapped[str] = mapped_column(String(20), nullable=False, default="", server_default="")
+    show_quiz_results: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="true"
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
@@ -154,6 +158,7 @@ class ContactRequest(Base):
     status: Mapped[str] = mapped_column(
         String(20), nullable=False, default=ContactRequestStatus.pending.value
     )
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
@@ -372,3 +377,21 @@ class QuizResultTranslation(Base):
     body: Mapped[str] = mapped_column(Text, nullable=False, default="")
 
     result: Mapped[QuizResult] = relationship(back_populates="translations")
+
+
+class SitePage(Base):
+    """Editable About and Links pages. One row per slug and language."""
+
+    __tablename__ = "site_pages"
+    __table_args__ = (UniqueConstraint("slug", "lang", name="uq_site_page_lang"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    slug: Mapped[str] = mapped_column(String(32), nullable=False)
+    lang: Mapped[str] = mapped_column(String(8), nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    h1: Mapped[str] = mapped_column(String(200), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    blocks: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )

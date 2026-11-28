@@ -218,6 +218,7 @@ class OwnProfileOut(PublicProfileOut):
     is_public: bool
     profile_edit_unlocked: bool
     can_edit: bool
+    show_quiz_results: bool = True
 
 
 class ProfileUpdateIn(BaseModel):
@@ -288,9 +289,15 @@ class ContactUserOut(BaseModel):
     contacts: list[SocialLinkOut] | None = None
 
 
-class ContactsListOut(BaseModel):
-    incoming: list[ContactUserOut] = Field(default_factory=list)
-    outgoing: list[ContactUserOut] = Field(default_factory=list)
+class ContactPageOut(BaseModel):
+    items: list[ContactUserOut] = Field(default_factory=list)
+    total: int
+    page: int
+    page_size: int
+
+
+class ProfileTestsIn(BaseModel):
+    show_quiz_results: bool
 
 
 class PublicProfileCardOut(BaseModel):
@@ -763,6 +770,44 @@ class QuizOptionReviewOut(BaseModel):
     text: str
     is_correct: bool
     selected: bool
+
+
+class PageBlockIn(BaseModel):
+    kind: str
+    label: str = ""
+    url: str = ""
+
+
+class PageBlockOut(BaseModel):
+    kind: str
+    label: str = ""
+    url: str = ""
+
+
+class SitePageOut(BaseModel):
+    slug: str
+    lang: str
+    title: str
+    h1: str
+    body: str
+    blocks: list[PageBlockOut] = Field(default_factory=list)
+
+
+class SitePageCopyIn(BaseModel):
+    lang: str
+    title: str = Field(default="", max_length=200)
+    h1: str = Field(default="", max_length=200)
+    body: str = Field(default="", max_length=8000)
+    blocks: list[PageBlockIn] = Field(default_factory=list)
+
+
+class SitePageAdminIn(BaseModel):
+    copies: list[SitePageCopyIn]
+
+
+class SitePageAdminOut(BaseModel):
+    slug: str
+    copies: list[SitePageOut]
 
 
 class QuizQuestionReviewOut(BaseModel):
