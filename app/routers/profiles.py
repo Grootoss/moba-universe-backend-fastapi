@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session, load_only, selectinload
 from app.database import get_db
 from app.deps import get_current_user, get_optional_user
 from app.game_options import GAMES, RANKS, ROLES
+from app.server_regions import SERVER_REGIONS
 from app.models import (
     ContactRequest,
     ContactRequestStatus,
@@ -115,6 +116,7 @@ def _to_card(profile: UserProfile) -> PublicProfileCardOut:
         games=_game_outs(profile),
         is_vip=profile_is_vip(profile),
         party_status=profile.party_status or "none",
+        server_region=profile.server_region or "",
         voice_chat=profile.voice_chat or "",
     )
 
@@ -169,6 +171,7 @@ def _to_public(
         contact_status=contact_status,
         is_vip=profile_is_vip(profile),
         party_status=profile.party_status or "none",
+        server_region=profile.server_region or "",
         voice_chat=profile.voice_chat or "",
         quiz_results=quiz_results or [],
     )
@@ -350,6 +353,7 @@ def update_my_party(
     """Looking-for-party status. Saved immediately, no moderation."""
     profile = _ensure_own_profile(db, user)
     profile.party_status = body.party_status
+    profile.server_region = body.server_region
     profile.voice_chat = body.voice_chat
     db.commit()
     profile = _get_own_profile(db, user.id)
@@ -432,6 +436,7 @@ def list_public_profiles(
     rank: str | None = Query(None, max_length=80),
     role: str | None = Query(None, max_length=8),
     party: str | None = Query(None, max_length=20),
+    region: str | None = Query(None, max_length=20),
     voice: str | None = Query(None, max_length=20),
     db: Session = Depends(get_db),
 ):
@@ -459,6 +464,9 @@ def list_public_profiles(
     party_status = (party or "").strip().lower()
     if party_status in {"none", "party", "duo", "trio", "full"}:
         filters.append(UserProfile.party_status == party_status)
+    server_region = (region or "").strip().lower()
+    if server_region in SERVER_REGIONS:
+        filters.append(UserProfile.server_region == server_region)
     voice_chat = (voice or "").strip().lower()
     if voice_chat in {"with", "without"}:
         filters.append(UserProfile.voice_chat == voice_chat)
@@ -483,6 +491,7 @@ def list_public_profiles(
                 UserProfile.nickname,
                 UserProfile.vip_until,
                 UserProfile.party_status,
+                UserProfile.server_region,
                 UserProfile.voice_chat,
             ),
             selectinload(UserProfile.game_ranks).load_only(

@@ -3,6 +3,8 @@ from datetime import datetime
 from pydantic import BaseModel, EmailStr, Field, ValidationInfo, field_validator, model_validator
 import re
 
+from app.server_regions import SERVER_REGIONS
+
 
 class TokenOut(BaseModel):
     access_token: str
@@ -208,6 +210,7 @@ class PublicProfileOut(BaseModel):
     contact_status: str | None = None
     is_vip: bool = False
     party_status: str = "none"
+    server_region: str = ""
     voice_chat: str = ""
     quiz_results: list[QuizResultPublicOut] = Field(default_factory=list)
 
@@ -308,11 +311,13 @@ class PublicProfileCardOut(BaseModel):
     games: list[GameRankOut] = Field(default_factory=list)
     is_vip: bool = False
     party_status: str = "none"
+    server_region: str = ""
     voice_chat: str = ""
 
 
 class ProfilePartyIn(BaseModel):
     party_status: str = "none"
+    server_region: str = ""
     voice_chat: str = ""
 
     @field_validator("party_status")
@@ -321,6 +326,14 @@ class ProfilePartyIn(BaseModel):
         value = v.strip().lower()
         if value not in {"none", "party", "duo", "trio", "full"}:
             raise ValueError("invalid party status")
+        return value
+
+    @field_validator("server_region")
+    @classmethod
+    def region_ok(cls, v: str) -> str:
+        value = v.strip().lower()
+        if value not in {"", *SERVER_REGIONS}:
+            raise ValueError("invalid server region")
         return value
 
     @field_validator("voice_chat")

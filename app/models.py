@@ -133,6 +133,7 @@ class UserProfile(Base):
     nav_last_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     vip_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     party_status: Mapped[str] = mapped_column(String(20), nullable=False, default="none", server_default="none")
+    server_region: Mapped[str] = mapped_column(String(20), nullable=False, default="", server_default="")
     voice_chat: Mapped[str] = mapped_column(String(20), nullable=False, default="", server_default="")
     show_quiz_results: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default="true"
