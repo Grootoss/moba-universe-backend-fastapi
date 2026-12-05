@@ -17,3 +17,13 @@ services:
     ports:
       # Localhost only. A public bind lets clients skip nginx and spoof X-Real-IP.
       - "127.0.0.1:8000:8000"
+    networks:
+      - default
+      # The image build runs on this bridge and cannot see 127.0.0.1:8000.
+      # Same network lets prerender reach the API without publishing port 8000.
+      - bridge
+
+networks:
+  bridge:
+    external: true
+    name: bridge
