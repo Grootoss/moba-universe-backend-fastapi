@@ -381,7 +381,7 @@ class QuizResultTranslation(Base):
 
 
 class SitePage(Base):
-    """Editable About and Links pages. One row per slug and language."""
+    """Editable About page. One row per language."""
 
     __tablename__ = "site_pages"
     __table_args__ = (UniqueConstraint("slug", "lang", name="uq_site_page_lang"),)

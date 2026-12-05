@@ -232,7 +232,7 @@ def test_sitemap_includes_published_article(client, published_article):
     assert "/ru/evergreen" in res.text
     assert "/en/evergreen" in res.text
     assert "/ru/about" in res.text
-    assert "/en/links" in res.text
+    assert "/en/links" not in res.text
     assert "/ru</loc>" in res.text
     assert "/en</loc>" in res.text
     base = get_settings().site_url.rstrip("/")
@@ -705,15 +705,18 @@ def test_profile_options_include_roles(client):
     assert data["roles"]["mlbb"][0]["slug"] == "1"
 
 
-def test_about_and_links_pages(client, admin_user):
+def test_about_page(client, admin_user):
     from tests.conftest import auth_header
 
     about = client.get("/api/pages/about?lang=ru")
     assert about.status_code == 200
     assert about.json()["h1"] == "О сайте"
-    assert about.json()["body"] == "Страница в разработке"
-    english = client.get("/api/pages/links?lang=en")
-    assert english.json()["body"] == "Page in development"
+    assert "фан-сайт" in about.json()["body"]
+    english = client.get("/api/pages/about?lang=en")
+    assert english.status_code == 200
+    assert "unofficial fan site" in english.json()["body"]
+    missing = client.get("/api/pages/links?lang=en")
+    assert missing.status_code == 404
 
     headers = auth_header(client, admin_user.email, "adminpass")
     saved = client.put(
@@ -743,14 +746,25 @@ def test_about_and_links_pages(client, admin_user):
     assert public.json()["blocks"][1]["url"] == "dQw4w9WgXcQ"
 
     rejected = client.put(
-        "/api/admin/pages/links",
+        "/api/admin/pages/about",
         headers=headers,
         json={
             "copies": [
-                {"lang": "ru", "title": "Ссылки", "h1": "Ссылки", "body": "", "blocks": [{"kind": "youtube", "label": "", "url": "https://example.com"}]},
-                {"lang": "en", "title": "Links", "h1": "Links", "body": "", "blocks": []},
+                {"lang": "ru", "title": "О сайте", "h1": "О сайте", "body": "Текст", "blocks": [{"kind": "youtube", "label": "", "url": "https://example.com"}]},
+                {"lang": "en", "title": "About", "h1": "About", "body": "Text", "blocks": []},
             ]
         },
     )
     assert rejected.status_code == 422
+    gone = client.put(
+        "/api/admin/pages/links",
+        headers=headers,
+        json={
+            "copies": [
+                {"lang": "ru", "title": "Ссылки", "h1": "Ссылки", "body": "", "blocks": []},
+                {"lang": "en", "title": "Links", "h1": "Links", "body": "", "blocks": []},
+            ]
+        },
+    )
+    assert gone.status_code == 404
 

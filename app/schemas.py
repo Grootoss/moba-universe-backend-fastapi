@@ -31,6 +31,8 @@ class PasswordResetIn(BaseModel):
 
     @model_validator(mode="after")
     def match(self) -> "PasswordResetIn":
+        if len(self.password.encode()) > 72 or len(self.password_confirm.encode()) > 72:
+            raise ValueError("password must be 6–72 characters")
         if self.password != self.password_confirm:
             raise ValueError("passwords do not match")
         return self
@@ -43,7 +45,7 @@ class ForgotPasswordIn(BaseModel):
 
 class LoginIn(BaseModel):
     email: EmailStr
-    password: str
+    password: str = Field(max_length=72)
 
 
 _USERNAME_RE = re.compile(r"^[A-Za-zА-Яа-яЁё]+$")
@@ -75,7 +77,7 @@ class RegisterIn(BaseModel):
     @field_validator("password")
     @classmethod
     def password_len(cls, v: str) -> str:
-        if len(v) < 6 or len(v) > 72:
+        if len(v) < 6 or len(v) > 72 or len(v.encode()) > 72:
             raise ValueError("password must be 6–72 characters")
         return v
 
@@ -762,12 +764,12 @@ class QuizPublicOut(BaseModel):
 
 class QuizAnswerIn(BaseModel):
     question_id: int
-    option_ids: list[int] = Field(default_factory=list)
+    option_ids: list[int] = Field(default_factory=list, max_length=20)
 
 
 class QuizSubmitIn(BaseModel):
     lang: str = "ru"
-    answers: list[QuizAnswerIn] = Field(default_factory=list)
+    answers: list[QuizAnswerIn] = Field(default_factory=list, max_length=QUIZ_MAX_QUESTIONS)
 
     @field_validator("lang")
     @classmethod

@@ -1,4 +1,4 @@
-"""Public About and Links pages, plus the admin editor."""
+"""Public About page, plus the admin editor."""
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select

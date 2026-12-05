@@ -1,4 +1,4 @@
-"""About and Links: stored copy plus link, image, and YouTube blocks."""
+"""About page: stored copy plus link, image, and YouTube blocks."""
 
 from __future__ import annotations
 
@@ -9,22 +9,22 @@ from sqlalchemy.orm import Session
 
 from app.models import SitePage
 
-PAGE_SLUGS = ("about", "links")
-_LANGS = ("ru", "en")
+PAGE_SLUGS = ("about",)
 _LOCAL_IMAGE = re.compile(r"^/images/[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.(?:png|jpe?g|webp)$", re.IGNORECASE)
 _YOUTUBE = re.compile(
     r"(?:youtube\.com/(?:watch\?v=|embed/|shorts/)|youtu\.be/)([A-Za-z0-9_-]{11})"
 )
 _BARE_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 
+ABOUT_BODY = {
+    "ru": "Moba Universe — неофициальный фан-сайт. Его ведут игроки для друзей и тех, кто играет рядом. Здесь можно почитать гайд, пройти тест и оставить свою страницу в каталоге. Деньги за это не берём.",
+    "en": "Moba Universe is an unofficial fan site. Players run it for friends and for people who play nearby. You can read a guide, take a test, and add your page to the directory. We do not charge for this.",
+}
+
 DEFAULTS: dict[str, dict[str, dict[str, str]]] = {
     "about": {
-        "ru": {"title": "О сайте", "h1": "О сайте", "body": "Страница в разработке"},
-        "en": {"title": "About", "h1": "About", "body": "Page in development"},
-    },
-    "links": {
-        "ru": {"title": "Ссылки", "h1": "Ссылки", "body": "Страница в разработке"},
-        "en": {"title": "Links", "h1": "Links", "body": "Page in development"},
+        "ru": {"title": "О сайте", "h1": "О сайте", "body": ABOUT_BODY["ru"]},
+        "en": {"title": "About", "h1": "About", "body": ABOUT_BODY["en"]},
     },
 }
 
