@@ -279,8 +279,14 @@ def list_quizzes(
 
 
 @public_router.get("/{slug}/preview", response_model=QuizPreviewOut)
-def preview_quiz(slug: str, lang: str = Query(default="ru"), db: Session = Depends(get_db)):
+def preview_quiz(
+    slug: str,
+    response: Response,
+    lang: str = Query(default="ru"),
+    db: Session = Depends(get_db),
+):
     """Indexable start page: title and description, no questions or answers."""
+    response.headers["Cache-Control"] = "public, max-age=60"
     language = _lang(lang)
     row = db.execute(
         select(Quiz, _question_count().label("question_count"))
@@ -311,7 +317,13 @@ def preview_quiz(slug: str, lang: str = Query(default="ru"), db: Session = Depen
 
 
 @public_router.get("/{slug}", response_model=QuizPublicOut)
-def get_quiz(slug: str, lang: str = Query(default="ru"), db: Session = Depends(get_db)):
+def get_quiz(
+    slug: str,
+    response: Response,
+    lang: str = Query(default="ru"),
+    db: Session = Depends(get_db),
+):
+    response.headers["Cache-Control"] = "public, max-age=60"
     return _public_out(_published(db, slug), _lang(lang))
 
 

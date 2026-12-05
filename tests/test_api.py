@@ -68,9 +68,34 @@ def test_list_articles_published_only(client, published_article, draft_article):
     assert "<p>Text</p>" not in en.text
 
 
+def test_related_articles_skip_self_and_drafts(client, published_article, draft_article, db_session, admin_user, category):
+    from app.models import Article, ArticleStatus, ArticleTranslation
+
+    other = Article(
+        slug="second-guide",
+        category_id=category.id,
+        author_id=admin_user.id,
+        status=ArticleStatus.published.value,
+    )
+    other.translations.append(
+        ArticleTranslation(lang="ru", title="Второй гайд", excerpt="Ещё", content="<p>body</p>")
+    )
+    db_session.add(other)
+    db_session.commit()
+
+    res = client.get("/api/evergreen/articles/mythic-guide/related?lang=ru")
+    assert res.status_code == 200
+    assert res.headers["cache-control"] == "no-store"
+    slugs = [item["slug"] for item in res.json()]
+    assert slugs == ["second-guide"]
+    assert "text" not in res.text
+    assert "<p>body</p>" not in res.text
+
+
 def test_get_article_by_slug(client, published_article):
     res = client.get("/api/evergreen/articles/mythic-guide")
     assert res.status_code == 200
+    assert res.headers["cache-control"] == "public, max-age=60"
     data = res.json()
     assert data["slug"] == "mythic-guide"
     assert "ru" in data["translations"]
