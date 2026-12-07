@@ -12,7 +12,7 @@ from email.utils import format_datetime
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
 from sqlalchemy import select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, load_only, selectinload
 
 from app.article_html import render_article_html
 from app.hub_html import render_guides_html, render_home_html
@@ -209,10 +209,19 @@ def sitemap_xml(request: Request):
 
 
 def _published_articles(db: Session) -> list[Article]:
+    """RSS needs the title and excerpt only, not the guide HTML."""
     rows = db.scalars(
         select(Article)
         .where(Article.status == ArticleStatus.published.value)
-        .options(selectinload(Article.translations))
+        .options(
+            load_only(Article.slug, Article.updated_at, Article.created_at),
+            selectinload(Article.translations).load_only(
+                ArticleTranslation.article_id,
+                ArticleTranslation.lang,
+                ArticleTranslation.title,
+                ArticleTranslation.excerpt,
+            ),
+        )
         .order_by(Article.id.desc())
     ).all()
     return list(rows)

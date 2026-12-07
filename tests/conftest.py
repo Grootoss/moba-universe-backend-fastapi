@@ -1,8 +1,9 @@
-"""Shared fixtures: PostgreSQL (schema pytest) + FastAPI TestClient."""
+"""Shared fixtures: one PostgreSQL schema for the run, empty tables per test."""
 
 from __future__ import annotations
 
 import os
+from functools import lru_cache
 
 import pytest
 from fastapi.testclient import TestClient
@@ -36,8 +37,36 @@ def _test_database_url() -> str:
     )
 
 
-@pytest.fixture()
-def db_session():
+@lru_cache
+def cached_password_hash(password: str) -> str:
+    """Fixture users share a hash. Registration still hashes inside the API."""
+    return hash_password(password)
+
+
+def make_user(
+    db_session,
+    *,
+    email: str,
+    username: str,
+    password: str = "secret12",
+    role: str = UserRole.user.value,
+) -> User:
+    user = User(
+        email=email,
+        username=username,
+        password_hash=cached_password_hash(password),
+        role=role,
+        profile_edit_unlocked=True,
+        email_verified=True,
+    )
+    db_session.add(user)
+    db_session.commit()
+    db_session.refresh(user)
+    return user
+
+
+@pytest.fixture(scope="session")
+def _engine():
     url = _test_database_url()
     if not url.startswith("postgresql"):
         raise RuntimeError(
@@ -47,34 +76,48 @@ def db_session():
 
     engine = create_engine(url, pool_pre_ping=True)
 
-    with engine.begin() as conn:
-        conn.execute(text(f'DROP SCHEMA IF EXISTS "{TEST_SCHEMA}" CASCADE'))
-        conn.execute(text(f'CREATE SCHEMA "{TEST_SCHEMA}"'))
-
     @event.listens_for(engine, "connect")
     def set_search_path(dbapi_connection, _connection_record):  # noqa: ARG001
         cursor = dbapi_connection.cursor()
         cursor.execute(f'SET search_path TO "{TEST_SCHEMA}"')
         cursor.close()
 
-    # Apply search_path on the already-open pool connection used next
     with engine.begin() as conn:
+        conn.execute(text(f'DROP SCHEMA IF EXISTS "{TEST_SCHEMA}" CASCADE'))
+        conn.execute(text(f'CREATE SCHEMA "{TEST_SCHEMA}"'))
         conn.execute(text(f'SET search_path TO "{TEST_SCHEMA}"'))
-
-    TestingSessionLocal = sessionmaker(bind=engine, autocommit=False, autoflush=False)
     Base.metadata.create_all(bind=engine)
-    session = TestingSessionLocal()
+    yield engine
+    with engine.begin() as conn:
+        conn.execute(text(f'DROP SCHEMA IF EXISTS "{TEST_SCHEMA}" CASCADE'))
+    engine.dispose()
+
+
+def _truncate(engine) -> None:
+    names = ", ".join(f'"{table.name}"' for table in Base.metadata.sorted_tables)
+    with engine.begin() as conn:
+        conn.execute(text(f"TRUNCATE {names} RESTART IDENTITY CASCADE"))
+
+
+@pytest.fixture()
+def db_session(_engine):
+    _truncate(_engine)
+    session = sessionmaker(bind=_engine, autocommit=False, autoflush=False)()
     try:
         yield session
     finally:
         session.close()
-        with engine.begin() as conn:
-            conn.execute(text(f'DROP SCHEMA IF EXISTS "{TEST_SCHEMA}" CASCADE'))
-        engine.dispose()
+
+
+@pytest.fixture(scope="session")
+def _client(_engine):
+    """One app client for the whole run. The database session still changes per test."""
+    with TestClient(app) as test_client:
+        yield test_client
 
 
 @pytest.fixture()
-def client(db_session):
+def client(db_session, _client):
     def override_get_db():
         try:
             yield db_session
@@ -82,39 +125,42 @@ def client(db_session):
             pass
 
     app.dependency_overrides[get_db] = override_get_db
-    with TestClient(app) as test_client:
-        yield test_client
+    yield _client
     app.dependency_overrides.clear()
+
+
+def error_text(response) -> str:
+    """Validation and HTTP errors in one string, so a failure shows the reason."""
+    try:
+        detail = response.json().get("detail")
+    except Exception:
+        return response.text
+    if isinstance(detail, str):
+        return detail
+    if isinstance(detail, list):
+        return " ".join(str(item.get("msg", item)) for item in detail if isinstance(item, dict))
+    return response.text
 
 
 @pytest.fixture()
 def admin_user(db_session):
-    user = User(
+    return make_user(
+        db_session,
         email="admin@mobauniverse.com",
         username="admin",
-        password_hash=hash_password("adminpass"),
+        password="adminpass",
         role=UserRole.admin.value,
-        profile_edit_unlocked=True,
     )
-    db_session.add(user)
-    db_session.commit()
-    db_session.refresh(user)
-    return user
 
 
 @pytest.fixture()
 def regular_user(db_session):
-    user = User(
+    return make_user(
+        db_session,
         email="player@example.com",
         username="player",
-        password_hash=hash_password("player1"),
-        role=UserRole.user.value,
-        profile_edit_unlocked=True,
+        password="player1",
     )
-    db_session.add(user)
-    db_session.commit()
-    db_session.refresh(user)
-    return user
 
 
 @pytest.fixture()

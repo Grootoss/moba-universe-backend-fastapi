@@ -131,7 +131,6 @@ def list_articles(
     if category_slug:
         filters.append(Article.category.has(Category.slug == category_slug))
 
-    total = db.scalar(select(func.count()).select_from(Article).where(*filters)) or 0
     rows = db.execute(
         _card_query(active_lang)
         .where(*filters)
@@ -140,9 +139,10 @@ def list_articles(
         .limit(page_size)
     ).all()
     items = _cards(rows)
-    if paginated:
-        return ArticleListOut(items=items, total=total, page=page, page_size=page_size)
-    return items
+    if not paginated:
+        return items
+    total = db.scalar(select(func.count()).select_from(Article).where(*filters)) or 0
+    return ArticleListOut(items=items, total=total, page=page, page_size=page_size)
 
 
 @router.get("/{slug}/related", response_model=list[ArticleCardOut])

@@ -575,6 +575,47 @@ def _nickname(db: Session, user_id: int) -> str:
     return user.username if user else ""
 
 
+def _contact_page(db: Session, rows: list[ContactRequest], viewer_id: int) -> list[ContactUserOut]:
+    """Same cards as one-by-one lookup, without a query per row."""
+    other_ids = {
+        row.target_id if row.requester_id == viewer_id else row.requester_id
+        for row in rows
+    }
+    profiles: dict[int, UserProfile] = {}
+    if other_ids:
+        profiles = {
+            profile.user_id: profile
+            for profile in db.scalars(select(UserProfile).where(UserProfile.user_id.in_(other_ids))).all()
+        }
+    missing = [user_id for user_id in other_ids if not (profiles.get(user_id) and profiles[user_id].nickname)]
+    usernames: dict[int, str] = {}
+    if missing:
+        usernames = {
+            account.id: account.username
+            for account in db.scalars(select(User).where(User.id.in_(missing))).all()
+        }
+    items: list[ContactUserOut] = []
+    for row in rows:
+        outgoing = row.requester_id == viewer_id
+        other_id = row.target_id if outgoing else row.requester_id
+        profile = profiles.get(other_id)
+        nickname = profile.nickname if profile and profile.nickname else usernames.get(other_id, "")
+        contacts = None
+        if outgoing and row.status == ContactRequestStatus.accepted.value:
+            contacts = _parse_contacts(profile) if profile else []
+        items.append(
+            ContactUserOut(
+                request_id=row.id,
+                user_id=other_id,
+                nickname=nickname,
+                direction="outgoing" if outgoing else "incoming",
+                status=row.status,
+                contacts=contacts,
+            )
+        )
+    return items
+
+
 def _contact_out(db: Session, row: ContactRequest, viewer_id: int) -> ContactUserOut:
     outgoing = row.requester_id == viewer_id
     other_id = row.target_id if outgoing else row.requester_id
@@ -686,7 +727,7 @@ def my_contacts(
         .limit(_CONTACT_PAGE)
     ).all()
     return ContactPageOut(
-        items=[_contact_out(db, row, user.id) for row in rows],
+        items=_contact_page(db, rows, user.id),
         total=int(total),
         page=page,
         page_size=_CONTACT_PAGE,

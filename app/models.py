@@ -116,6 +116,7 @@ class LoginAttempt(Base):
 
 class UserProfile(Base):
     __tablename__ = "user_profiles"
+    __table_args__ = (Index("ix_profiles_public_catalog", "moderation_status", "is_public"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), unique=True)
@@ -219,7 +220,7 @@ class Article(Base):
     slug: Mapped[str] = mapped_column(String(160), unique=True, nullable=False, index=True)
     category_id: Mapped[int | None] = mapped_column(ForeignKey("categories.id"), nullable=True)
     author_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
-    status: Mapped[str] = mapped_column(String(20), nullable=False, default=ArticleStatus.published.value)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default=ArticleStatus.published.value, index=True)
     cover_image: Mapped[str | None] = mapped_column(String(512), nullable=True)
     cover_thumb: Mapped[str | None] = mapped_column(String(512), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -263,7 +264,10 @@ class Quiz(Base):
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
 
-    __table_args__ = (Index("ix_quizzes_game_role", "game", "role"),)
+    __table_args__ = (
+        Index("ix_quizzes_game_role", "game", "role"),
+        Index("ix_quizzes_status", "status"),
+    )
 
     translations: Mapped[list["QuizTranslation"]] = relationship(
         back_populates="quiz", cascade="all, delete-orphan"
