@@ -9,6 +9,9 @@ import threading
 import urllib.request
 from urllib.parse import urlparse
 
+from app.config import get_settings
+from app.local_safety import database_is_local
+
 logger = logging.getLogger(__name__)
 
 INDEXNOW_KEY = "7f3a9c2e1b84d056a4e8c17b90d2f6a3"
@@ -23,6 +26,9 @@ def article_urls(site_url: str, slug: str) -> list[str]:
 def notify_indexnow(site_url: str, urls: list[str]) -> None:
     """Fire-and-forget. A failed ping must not break saving an article."""
     if os.getenv("PYTEST_CURRENT_TEST"):
+        return
+    # A local copy must never tell Yandex about production URLs.
+    if database_is_local() or "site_url" not in get_settings().model_fields_set:
         return
     clean = [u for u in urls if u.startswith("https://")]
     if not clean:

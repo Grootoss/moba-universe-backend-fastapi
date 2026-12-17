@@ -14,6 +14,7 @@ from pydantic import BaseModel, EmailStr, Field, field_validator
 
 from app.config import get_settings
 from app.deps import require_admin
+from app.local_safety import external_services_allowed
 from app.mailer import MailDeliveryError, deliver_email
 from app.models import User
 
@@ -145,7 +146,7 @@ def _body(message: email.message.Message) -> str:
 
 def _connect() -> imaplib.IMAP4_SSL:
     settings = get_settings()
-    if not settings.imap_host or not settings.imap_password:
+    if not settings.imap_host or not settings.imap_password or not external_services_allowed():
         raise HTTPException(status_code=503, detail="Mailbox is not configured")
     client = imaplib.IMAP4_SSL(settings.imap_host, settings.imap_port)
     try:
@@ -222,7 +223,7 @@ def list_mail(
 ):
     folder = _folder(folder)
     settings = get_settings()
-    if not settings.imap_host or not settings.imap_password:
+    if not settings.imap_host or not settings.imap_password or not external_services_allowed():
         return MailPage(items=[], total=0, page=page, page_size=page_size, configured=False, folder=folder)
     client = _connect()
     try:
@@ -305,7 +306,7 @@ def read_mail(
 
 def _save_sent(raw: bytes) -> bool:
     settings = get_settings()
-    if not settings.imap_host or not settings.imap_password:
+    if not settings.imap_host or not settings.imap_password or not external_services_allowed():
         return False
     try:
         client = _connect()

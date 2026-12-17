@@ -9,6 +9,7 @@ import ssl
 from email.message import EmailMessage
 
 from app.config import get_settings
+from app.local_safety import external_services_allowed
 
 logger = logging.getLogger(__name__)
 outbox: list[dict[str, str]] = []
@@ -61,6 +62,8 @@ def deliver_email(to: str, subject: str, text: str) -> bytes:
     settings = get_settings()
     if not settings.smtp_host:
         raise MailDeliveryError("SMTP is not configured")
+    if not external_services_allowed():
+        raise MailDeliveryError("SMTP is not configured for a local database (ALLOW_LOCAL_SMTP=1 to override)")
     message = EmailMessage()
     message["From"] = settings.smtp_from or "mail@mobauniverse.com"
     message["To"] = to
