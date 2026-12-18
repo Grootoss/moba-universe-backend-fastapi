@@ -76,7 +76,7 @@ curl -s http://127.0.0.1:8000/health     # {"status":"ok"}
 | `CORS_ORIGINS` | `https://mobauniverse.com,https://www.mobauniverse.com` |
 | `SITE_URL` | `https://mobauniverse.com` |
 | `ADMIN_PASSWORD` | только для первичного `seed.py`; можно убрать после создания админа |
-| `ROOTOSS_PASSWORD` | только для первичного `seed.py` |
+| `FIRST_PASSWORD` | только для первичного `seed.py` |
 | `SMTP_HOST/PORT/USER/PASSWORD/FROM/TLS` | реальный SMTP (иначе письма не уходят, `503` при регистрации) |
 | `IMAP_HOST/PORT/USER/PASSWORD` | ящик для админки (опционально) |
 | `ADMIN_ALLOW_IPS` | опционально (через запятую) |
@@ -86,12 +86,12 @@ curl -s http://127.0.0.1:8000/health     # {"status":"ok"}
 ```bash
 # на хосте с backend (или внутри контейнера: docker compose exec backend ...)
 alembic upgrade head          # выполняется автоматически при старте контейнера
-python scripts/seed.py        # admin, Rootoss, 9 категорий (пароли из .env)
+python scripts/seed.py        # admin, First, 9 категорий (пароли из .env)
 ```
 
 > **Демо-данные в production не запускаются.** `scripts/seed_demo.py` и `content/demo_seed_data.py` не подключены ни к `seed.py`, ни к миграциям, ни к Dockerfile; кроме того, скрипт отказывается работать с нелокальной БД (`_assert_local_database`: хост только `localhost`/`127.0.0.1`/`::1`). Статьи на проде добавляются через админку. Остальные предохранители локальной копии (remote-DB guard, отключение SMTP/IMAP/IndexNow при локальной БД, loopback-only прокси Vite и пререндера) описаны в 02-backend.md (3.1), 05-frontend.md (1, 8, 10) и 06-local-development.md (4.7); в production они не срабатывают, так как БД не локальная и процесс работает в контейнере.
 
-Смена пароля существующего пользователя (админа, Rootoss и т.д.):
+Смена пароля существующего пользователя (админа, First и т.д.):
 
 ```bash
 EMAIL=admin@mobauniverse.com NEW_PASSWORD='...' python scripts/set_password.py
@@ -229,7 +229,7 @@ location /.well-known/acme-challenge/ { root /var/www/certbot; }
 - [ ] PostgreSQL 16 запущен, БД и роль созданы с сильным паролем.
 - [ ] На сервере заполнен `.env` (секреты не в git): `DATABASE_URL`, `JWT_SECRET`, `CORS_ORIGINS=https://mobauniverse.com,…`, `SITE_URL=https://mobauniverse.com`, SMTP/IMAP.
 - [ ] `docker compose up -d --build`; в логах `alembic upgrade head` без ошибок; `curl http://127.0.0.1:8000/health` → `{"status":"ok"}`.
-- [ ] Выполнен `python scripts/seed.py` (admin, Rootoss, 9 категорий); пароли админа/Rootoss сменены.
+- [ ] Выполнен `python scripts/seed.py` (admin, First, 9 категорий); пароли админа/First сменены.
 - [ ] `scripts/seed_demo.py` **не запускался** на проде (и не может — guard по локальному хосту).
 - [ ] Порт 8000 слушается только на `127.0.0.1` (проверить `ss -ltnp | grep 8000`).
 - [ ] `EXPOSE_API_DOCS` не задан.

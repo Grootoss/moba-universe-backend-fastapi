@@ -42,7 +42,7 @@ def upgrade() -> None:
         UPDATE users
         SET profile_edit_unlocked = true
         WHERE role = 'admin'
-           OR email IN ('rootoss@mobauniverse.com', 'player1@mobauniverse.com')
+           OR email IN ('first@mobauniverse.com', 'player1@mobauniverse.com')
         """
     )
     op.alter_column("users", "username", nullable=False)

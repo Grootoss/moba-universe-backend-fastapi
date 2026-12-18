@@ -1,4 +1,4 @@
-"""Drop all tables, recreate schema, and seed fresh data (Rootoss + admin, no articles)."""
+"""Drop all tables, recreate schema, and seed fresh data (First + admin, no articles)."""
 
 from __future__ import annotations
 

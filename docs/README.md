@@ -19,7 +19,7 @@
 cd D:\Projects\moba-universe-backend-fastapi
 .\.venv\Scripts\Activate.ps1
 alembic upgrade head
-python scripts\seed.py          # admin, Rootoss, категории
+python scripts\seed.py          # admin, First, категории
 python scripts\seed_demo.py     # ТОЛЬКО локально: 10 статей + 9 тестовых игроков
 uvicorn main:app --reload --host 127.0.0.1 --port 8000
 
@@ -35,7 +35,7 @@ npm run dev                     # http://localhost:5173, /api проксируе
 | Аккаунт | Email | Пароль | Роль | Комментарий |
 |---------|-------|--------|------|-------------|
 | Admin | `admin@mobauniverse.com` | `admin12345` | admin | создаётся `scripts/seed.py` из `ADMIN_PASSWORD` в `.env` |
-| Rootoss | `rootoss@mobauniverse.com` | `rootoss12345` | user | создаётся `scripts/seed.py` из `ROOTOSS_PASSWORD` |
+| First | `first@mobauniverse.com` | из `FIRST_PASSWORD` в `.env` | user | создаётся `scripts/seed.py` из `FIRST_PASSWORD` |
 | Demo 1–9 | `demo1@example.com` … `demo9@example.com` | `demo12345` | user | только `scripts/seed_demo.py` (локально) |
 
 Демо-пользователи: `shadowfox`, `lunawave`, `ironpanda`, `zephyr`, `mirage`, `kraken`, `nova`, `raven`, `tundra` (подробности в [04-database.md](04-database.md)).

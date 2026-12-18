@@ -24,14 +24,14 @@ JWT_SECRET=<случайная строка>
 CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
 SITE_URL=http://localhost:5173
 ADMIN_PASSWORD=admin12345
-ROOTOSS_PASSWORD=rootoss12345
+FIRST_PASSWORD=<случайный пароль для First>
 # EXPOSE_API_DOCS=true  # /docs и /openapi.json
 ```
 
 - Миграции применены (`alembic upgrade head`), выполнен `scripts/seed.py`, затем `scripts/seed_demo.py`:
   - 10 категорий гайдов (9 базовых + `items`);
   - 10 демо-статей (`published`, ru+en);
-  - пользователи: `admin@mobauniverse.com` (admin), `rootoss@mobauniverse.com` (user, в текущей БД id 21), `demo1@example.com` … `demo9@example.com` (user, id 24–32).
+  - пользователи: `admin@mobauniverse.com` (admin), `first@mobauniverse.com` (user, в текущей БД id 21), `demo1@example.com` … `demo9@example.com` (user, id 24–32).
 - В каталоге backend создан `.venv` с зависимостями из `requirements.txt` и `requirements-dev.txt`.
 - Во фронтенде `node_modules` установлен (`npm i`).
 
@@ -75,7 +75,7 @@ python -c "import secrets; print(secrets.token_urlsafe(48))"
 
 ```powershell
 alembic upgrade head
-python scripts\seed.py            # admin, Rootoss, 9 категорий (пароли из .env)
+python scripts\seed.py            # admin, First, 9 категорий (пароли из .env)
 python scripts\seed_demo.py       # ТОЛЬКО локально: 10 статей + 9 демо-игроков
 ```
 
@@ -117,14 +117,14 @@ python scripts\seed_demo.py --purge   # удалить только демо-с�
 Проверить результат в API:
 - `GET /api/evergreen/categories` — 10 категорий (последняя `items`);
 - `GET /api/evergreen/articles?paginated=true&page_size=50` — `total: 10`;
-- `GET /api/users` — `total: 10` (Rootoss + 9 демо-игроков).
+- `GET /api/users` — `total: 10` (First + 9 демо-игроков).
 
 ### 4.2 Тестовые аккаунты
 
 | Аккаунт | Email | Пароль | Роль | Примечание |
 |---------|-------|--------|------|------------|
 | Admin | `admin@mobauniverse.com` | `admin12345` | admin | создаётся `scripts/seed.py` из `ADMIN_PASSWORD` |
-| Rootoss | `rootoss@mobauniverse.com` | `rootoss12345` | user | создаётся `scripts/seed.py` из `ROOTOSS_PASSWORD` |
+| First | `first@mobauniverse.com` | из `FIRST_PASSWORD` в `.env` | user | создаётся `scripts/seed.py` из `FIRST_PASSWORD` |
 | Demo 1–9 | `demo1@example.com` … `demo9@example.com` | `demo12345` | user | только `scripts/seed_demo.py` |
 
 Все демо-пользователи сразу подтверждены (`email_verified = true`), их анкеты одобрены и публичны; у `demo8` (Raven) VIP-бейдж на 7 дней. Детали — в [04-database.md](04-database.md).
@@ -231,7 +231,7 @@ npm run build
 | `prerender` пишет `PRERENDER_API_URL must be a loopback address` | То же для сборки: укажите `http://127.0.0.1:8000` |
 | В логе `SMTP is not configured; kept a message for …` при заполненном `SMTP_HOST` | Локальная БД → SMTP/IMAP принудительно выключены; для осознанного теста с реальным SMTP задайте `ALLOW_LOCAL_SMTP=1` |
 | `seed_demo.py` пишет `Admin user not found` | Сначала выполните `python scripts\seed.py` |
-| `seed.py` пропустил Rootoss | `ROOTOSS_PASSWORD` не задан в окружении/.env — встроенный пароль не используется |
+| `seed.py` пропустил First | `FIRST_PASSWORD` не задан в окружении/.env — встроенный пароль не используется |
 | 401/403 на фронтенде после входа | Access-токен 30 мин; фронтенд сам обновляет через `/api/auth/refresh`. Если `token_version` увеличился (logout/reset) — нужно войти заново |
 | 429 при регистрации | 1 регистрация с IP в день (МСК); ждать до полуночи или использовать другой IP/очистить `registration_slots` |
 | 429 `Too many login attempts` | >5 неудач на email или >30 на IP за 15 минут; подождите 15 минут или очистите `login_attempts` |

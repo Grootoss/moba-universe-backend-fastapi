@@ -4,9 +4,87 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func, select
 
-from app.models import ContactRequest, UserProfile, UserQuizResult, UserRole
+from app.config import Settings
+from app.models import ContactRequest, User, UserGameRank, UserProfile, UserQuizResult, UserRole
+from app.security import verify_password
+from scripts.seed import FIRST, _upsert_profile
 from tests.conftest import auth_header, make_user
 from tests.support import publish_profile, quiz_body
+
+def test_first_password_is_loaded_from_env_file(tmp_path, monkeypatch):
+    monkeypatch.delenv("FIRST_PASSWORD", raising=False)
+    env_file = tmp_path / ".env"
+    env_file.write_text("FIRST_PASSWORD=file-secret12\n", encoding="utf-8")
+    settings = Settings(_env_file=env_file, JWT_SECRET="test-secret")
+    assert settings.first_password == "file-secret12"
+
+    monkeypatch.setenv("FIRST_PASSWORD", "override-secret12")
+    assert Settings(_env_file=env_file, JWT_SECRET="test-secret").first_password == "override-secret12"
+
+
+def test_first_seed_creates_a_public_profile(client, db_session):
+    user = _upsert_profile(db_session, {**FIRST, "password": "first-secret12"})
+    db_session.commit()
+    assert user.id == 1
+    assert user.email == "first@mobauniverse.com"
+    assert user.username == "first"
+    assert user.email_verified is True
+    assert verify_password("first-secret12", user.password_hash)
+    public = client.get(f"/api/users/{user.id}")
+    assert public.status_code == 200
+    assert public.json()["nickname"] == "First"
+    assert public.json()["games"][0]["rank"] == "Mythic 18 stars"
+    assert auth_header(client, user.email, "first-secret12")["Authorization"].startswith("Bearer ")
+
+
+def test_first_seed_skips_creation_without_a_password(db_session, capsys):
+    assert _upsert_profile(db_session, {**FIRST, "password": " "}) is None
+    assert db_session.scalar(select(func.count()).select_from(User)) == 0
+    assert "FIRST_PASSWORD" in capsys.readouterr().out
+
+
+def test_first_seed_updates_existing_profile_without_duplicates(db_session):
+    user = _upsert_profile(db_session, {**FIRST, "password": "first-secret12"})
+    db_session.commit()
+    user_id = user.id
+    password_hash = user.password_hash
+    user.profile.nickname = "PreviousNick"
+    db_session.commit()
+    updated = _upsert_profile(db_session, FIRST)
+    db_session.commit()
+    assert updated.id == user_id
+    assert updated.password_hash == password_hash
+    assert updated.profile.nickname == "First"
+    assert db_session.scalar(select(func.count()).select_from(User)) == 1
+    assert db_session.scalar(select(func.count()).select_from(UserProfile)) == 1
+    assert db_session.scalar(select(func.count()).select_from(UserGameRank)) == 1
+
+
+def test_first_seed_renames_legacy_player_without_changing_id(db_session):
+    legacy = make_user(db_session, email="player1@mobauniverse.com", username="player1")
+    publish_profile(db_session, legacy, "PreviousNick")
+    user_id = legacy.id
+    password_hash = legacy.password_hash
+    updated = _upsert_profile(db_session, FIRST)
+    db_session.commit()
+    assert updated.id == user_id
+    assert updated.email == "first@mobauniverse.com"
+    assert updated.username == "first"
+    assert updated.password_hash == password_hash
+    assert updated.profile.nickname == "First"
+    assert db_session.scalar(select(func.count()).select_from(User)) == 1
+
+
+def test_first_seed_preserves_legacy_player_when_first_exists(db_session):
+    legacy = make_user(db_session, email="player1@mobauniverse.com", username="player1")
+    first = make_user(db_session, email="first@mobauniverse.com", username="first")
+    updated = _upsert_profile(db_session, FIRST)
+    db_session.commit()
+    assert updated.id == first.id
+    assert legacy.email == "player1@mobauniverse.com"
+    assert legacy.username == "player1"
+    assert db_session.scalar(select(func.count()).select_from(User)) == 2
+
 
 def test_profile_options_include_roles(client):
     res = client.get("/api/profile/options")

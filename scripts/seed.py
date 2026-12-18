@@ -1,8 +1,7 @@
-"""Seed DB: admin, Rootoss profile, categories (no articles)."""
+"""Seed DB: admin, First profile, categories (no articles)."""
 
 from __future__ import annotations
 
-import os
 import sys
 from pathlib import Path
 
@@ -28,10 +27,10 @@ from content.seed_articles import CATEGORIES
 ADMIN_EMAIL = "admin@mobauniverse.com"
 ADMIN_USERNAME = "admin"
 
-ROOTOSS = {
-    "email": "rootoss@mobauniverse.com",
-    "username": "rootoss",
-    "nickname": "Rootoss",
+FIRST = {
+    "email": "first@mobauniverse.com",
+    "username": "first",
+    "nickname": "First",
     "bio": (
         "Привет! Я играю в MOBA уже несколько сезонов и люблю разбирать реплеи.\n\n"
         "За это время апнул высокий ранг."
@@ -45,7 +44,7 @@ ROOTOSS = {
 
 
 def _upsert_profile(db, demo: dict) -> User | None:
-    # Migrate old seed email player1 → rootoss
+    # Migrate old seed email player1 → first
     legacy = db.scalar(select(User).where(User.email == "player1@mobauniverse.com"))
     if legacy and demo["email"] != "player1@mobauniverse.com":
         existing_new = db.scalar(select(User).where(User.email == demo["email"]))
@@ -59,7 +58,7 @@ def _upsert_profile(db, demo: dict) -> User | None:
         password = (demo.get("password") or "").strip()
         if not password:
             print(
-                "Skip demo profile: set ROOTOSS_PASSWORD to create "
+                "Skip demo profile: set FIRST_PASSWORD to create "
                 f"{demo['email']}. Refusing to seed a built-in password."
             )
             return None
@@ -117,9 +116,8 @@ def _upsert_profile(db, demo: dict) -> User | None:
 def seed() -> None:
     db = SessionLocal()
     try:
-        # /user/1 — Rootoss (create first on empty DB). Password only from the environment.
-        demo = dict(ROOTOSS)
-        demo["password"] = os.environ.get("ROOTOSS_PASSWORD", "").strip()
+        demo = dict(FIRST)
+        demo["password"] = (get_settings().first_password or "").strip()
         _upsert_profile(db, demo)
 
         # Remove old demo /user/2 if present

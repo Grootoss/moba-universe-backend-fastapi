@@ -35,7 +35,7 @@ def test_about_page(client, admin_user):
                     "h1": "О нас",
                     "body": "Текст",
                     "blocks": [
-                        {"kind": "link", "label": "YouTube", "url": "https://youtube.com/@Rootoss"},
+                        {"kind": "link", "label": "YouTube", "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"},
                         {"kind": "youtube", "label": "Ролик", "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"},
                         {"kind": "image", "label": "Обложка", "url": "/images/roles-03.png"},
                     ],

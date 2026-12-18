@@ -51,7 +51,7 @@ moba-universe-backend-fastapi/
 │   ├── seed_articles.py       # CATEGORIES — 9 базовых категорий гайдов
 │   └── demo_seed_data.py      # ЛОКАЛЬНЫЕ демо-данные: 10 статей + категория items + 9 пользователей
 ├── scripts/
-│   ├── seed.py                # admin + Rootoss + 9 категорий (без статей)
+│   ├── seed.py                # admin + First + 9 категорий (без статей)
 │   ├── seed_demo.py           # ТОЛЬКО локально: 10 статей + 9 демо-игроков (--purge)
 │   ├── reset_db.py            # drop_all → create_all → stamp head → seed()
 │   ├── set_password.py        # смена пароля пользователя по EMAIL/NEW_PASSWORD
@@ -93,6 +93,7 @@ moba-universe-backend-fastapi/
 | `cors_origins` | `CORS_ORIGINS` | `http://localhost:5173,https://mobauniverse.com` | Разрешённые Origin (строка через запятую) |
 | `site_url` | `SITE_URL` | `https://mobauniverse.com` | Публичный origin для писем и SEO |
 | `admin_password` | `ADMIN_PASSWORD` | `""` | Пароль для создания `admin@mobauniverse.com` в `seed.py` |
+| `first_password` | `FIRST_PASSWORD` | `None` | Пароль для создания `first@mobauniverse.com` в `seed.py` |
 | `smtp_host` | `SMTP_HOST` | `""` | SMTP-сервер; пусто → локальный outbox |
 | `smtp_port` | `SMTP_PORT` | `587` | Порт SMTP |
 | `smtp_user` | `SMTP_USER` | `""` | Логин SMTP |
@@ -370,7 +371,7 @@ moba-universe-backend-fastapi/
 
 Запуск из каталога backend с активным venv: `python scripts/seed.py`.
 
-1. **Rootoss** (`/user/1`) — `rootoss@mobauniverse.com`, ник `Rootoss`, MLBB `Mythic 18 stars`, профиль `approved`, `is_public = True`, `profile_edit_unlocked = True`. Пароль берётся **только** из env `ROOTOSS_PASSWORD`; если переменная пуста и пользователя нет — профиль пропускается (встроенный пароль не используется). Миграция легаси-пользователя `player1@mobauniverse.com` → `rootoss@mobauniverse.com`. Существующему пользователю обновляет username/профиль.
+1. **First** (`/user/{id}`) — `first@mobauniverse.com`, ник `First`, MLBB `Mythic 18 stars`, профиль `approved`, `is_public = True`, `profile_edit_unlocked = True`. ID назначается базой данных: на пустой БД без резервирования ID — 1; в текущей локальной БД — 21. Пароль берётся **только** из `FIRST_PASSWORD` в окружении или `.env`; если переменная пуста и пользователя нет — профиль пропускается (встроенный пароль не используется). Миграция легаси-пользователя `player1@mobauniverse.com` → `first@mobauniverse.com`. Существующему пользователю обновляет username/профиль.
 2. Удаляет устаревший демо-профиль `player2@mobauniverse.com`, если он есть.
 3. **Admin** — `admin@mobauniverse.com`, username `admin`, роль `admin`, пароль из `ADMIN_PASSWORD` (`.env`). Если админа нет и пароль не задан → `SystemExit`. Уже существующему админу обновляет username и `profile_edit_unlocked = True`.
 4. **9 категорий** из `content/seed_articles.py` (`CATEGORIES`): `ranks` (Ранги/Ranks), `replays` (Реплеи/Replays), `roles` (Роли/Roles), `heroes` (Герои/Heroes), `macro` (Макро/Macro), `mental` (Менталка/Mental), `draft` (Драфт/Draft), `beginners` (Новичкам/Beginners), `mlbb` (MLBB/MLBB).
@@ -426,7 +427,7 @@ python scripts\seed_demo.py --purge  # удалить только демо-да
 
 ### 6.3 `scripts/reset_db.py`
 
-Полный сброс локальной БД: `Base.metadata.drop_all` → удаление `alembic_version` → `Base.metadata.create_all` → `alembic stamp head` → `seed()` (только базовый seed: admin, Rootoss, 9 категорий; демо-данные не создаются). Описание — в `docs/DATABASE_RESET.md`.
+Полный сброс локальной БД: `Base.metadata.drop_all` → удаление `alembic_version` → `Base.metadata.create_all` → `alembic stamp head` → `seed()` (только базовый seed: admin, First, 9 категорий; демо-данные не создаются). Описание — в `docs/DATABASE_RESET.md`.
 
 ### 6.4 Прочие скрипты
 

@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     site_url: str = "https://mobauniverse.com"
     # Only used by scripts/seed.py when creating the first admin
     admin_password: str | None = None
+    first_password: str | None = None
     smtp_host: str = ""
     smtp_port: int = 587
     smtp_user: str = ""
